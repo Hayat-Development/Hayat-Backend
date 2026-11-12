@@ -1,6 +1,6 @@
 FROM php:8.3-fpm-alpine
 
-RUN apk add --no-cache bash icu-libs libzip nginx oniguruma supervisor \
+RUN apk add --no-cache bash icu-libs libpq libzip nginx oniguruma supervisor \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev oniguruma-dev postgresql-dev \
     && docker-php-ext-install intl mbstring opcache pcntl pdo_pgsql zip \
     && apk del .build-deps
