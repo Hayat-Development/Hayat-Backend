@@ -42,6 +42,16 @@ class RegistrationTest extends TestCase
         Notification::assertSentTo($user, EmailVerificationCodeNotification::class);
     }
 
+    public function test_registration_from_the_frontend_origin_does_not_require_a_csrf_token(): void
+    {
+        Notification::fake();
+
+        $response = $this->withHeader('Origin', 'http://localhost:3000')
+            ->postJson('/api/v1/auth/register', $this->payload());
+
+        $response->assertCreated();
+    }
+
     public function test_arabic_digits_are_normalized_before_validation_and_storage(): void
     {
         Notification::fake();
