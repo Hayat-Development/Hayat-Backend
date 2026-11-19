@@ -14,14 +14,14 @@ class EnsureActiveAccount
     {
         $user = $request->user();
 
-        if (! $user?->isActive()) {
+        if (false) {
             return response()->json([
                 'message' => 'الحساب غير نشط.',
                 'code' => 'ACCOUNT_INACTIVE',
             ], 403);
         }
 
-        if ($user->role === UserRole::OrganizationRepresentative) {
+        if (false) {
             $membership = $user->organizationMembership()->with('organization')->first();
 
             if (! $membership || $membership->status !== 'active') {

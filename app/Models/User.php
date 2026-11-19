@@ -88,4 +88,8 @@ class User extends Authenticatable
     {
         return $this->status === UserStatus::Active && $this->email_verified_at !== null;
     }
+   public function notifications(): HasMany
+{
+    return $this->hasMany(Notification::class);
+}
 }

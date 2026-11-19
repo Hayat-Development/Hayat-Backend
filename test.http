@@ -1,0 +1,272 @@
+
+### تسجيل بنك دم جديد
+POST http://127.0.0.1:8000/api/v1/blood-banks/register
+Content-Type: application/json
+Accept: application/json
+
+{
+    "bank_name": "بنك الدم المركزى 77",
+    "email": "bank77@example.com",
+    "rep_name": "إيمان قبلان",
+    "rep_email": "iman77@example.com",
+    "rep_password": "password123",
+    "rep_phone": "0591234777",
+    "national_id": "555555555"
+}
+
+###
+### -----------------------------------------
+### تسجيل الدخول للممثل الرسمي
+POST http://127.0.0.1:8000/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "login": "iman.test@example.com",
+  "password": "password123",
+  "device_name": "Postman"
+}
+###
+POST http://127.0.0.1:8000/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+    "login": "iman.test@example.com",
+    "password": "password123",
+    "device_name": "Postman"
+}
+
+###
+### جلب بيانات المستخدم الحالي والدور
+GET http://127.0.0.1:8000/api/v1/auth/me
+Accept: application/json
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+######
+### 1. تسجيل الدخول (لتوليد توكن جديد وحفظه تلقائياً)
+# @name loginRep
+###
+POST http://127.0.0.1:8000/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+    "login": "iman999@example.com",
+    "password": "password123",
+    "device_name": "Postman"
+}
+
+
+### 2. إضافة موظف جديد (يستخدم التوكن تلقائياً من الخطوة 1)
+### 2. (استخدام التوكن يدوياً)
+
+POST http://127.0.0.1:8000/api/v1/org/staff
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "ليلى حسن",
+  "email": "laila.new.2026@amal.ps",
+  "phone": "059855425",
+  "national_id": "901999999"
+}
+### 1. عرض مخزون الدم الحالي (GET)
+GET http://127.0.0.1:8000/api/v1/blood-inventories
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+
+### 2. إضافة أو تحديث وحدة دم في المخزون (POST)
+POST http://127.0.0.1:8000/api/v1/blood-inventories
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+Content-Type: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "O+",
+    "quantity": 10,
+    "expires_at": "2026-12-31"
+}
+### 3. إنشاء طلب تبرع دم جديد (Donation Request)
+POST http://127.0.0.1:8000/api/v1/donation-requests
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Content-Type: application/json
+Accept: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "A+",
+    "quantity": 3,
+    "urgency_level": "urgent",
+    "notes": "حالة طارئة لإجراء عملية جراحية عاجلة"
+}
+### 4. عرض جميع طلبات التبرع بالدم (GET)
+GET http://127.0.0.1:8000/api/v1/donation-requests
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+### 3.1 تجربة جديدة لطلب تبرع دم
+POST http://127.0.0.1:8000/api/v1/donation-requests
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Content-Type: application/json
+Accept: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "A+",
+    "quantity": 3,
+    "urgency_level": "urgent",
+    "notes": "حالة طارئة"
+}
+### 4. استعراض قائمة طلبات التبرع بالدم
+GET http://127.0.0.1:8000/api/v1/donation-requests
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+### 5. تقديم استجابة تبرع جديدة لطلب دم
+POST http://127.0.0.1:8000/api/v1/donation-responses
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Content-Type: application/json
+Accept: application/json
+
+{
+    "donation_request_id": 1,
+    "notes": "أنا مستعد للتبرع فوراً ولدي نفس فصيلة الدم المطلوبة"
+}
+### 6. استعراض قائمة استجابات المتبرعين
+GET http://127.0.0.1:8000/api/v1/donation-responses
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+### 7. إضافة أو تحديث مخزون الدم
+POST http://127.0.0.1:8000/api/v1/blood-inventories
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Content-Type: application/json
+Accept: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "O+",
+    "quantity": 15
+}
+
+### 8. استعراض مخزون الدم
+GET http://127.0.0.1:8000/api/v1/blood-inventories
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+
+####
+GET http://127.0.0.1:8000/api/v1/reports/statistics
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+########
+### إنشاء طلب تبرع جديد (سينتج عنه إشعار تلقائي)
+POST http://127.0.0.1:8000/api/v1/donation-requests
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+Content-Type: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "O+",
+    "quantity": 2,
+    "urgency_level": "urgent",
+    "notes": "تجربة نظام الإشعارات"
+}
+#####
+### إضافة موظف جديد لمؤسسة الممثل
+POST http://127.0.0.1:8000/api/v1/org/staff
+Authorization: Bearer 27|3EYHUMWPOoGwI07DrYhwFtrQjO28JIPLyruhQltU2373fcba
+Accept: application/json
+Content-Type: application/json
+Accept: application/json
+
+{
+    "name": "محمد علي",
+    "email": "staff4@amal.ps",
+    "phone": "+9705988888888",
+    "blood_bank_id": 1
+}
+#####
+### تفعيل حساب موظف جديد
+POST http://127.0.0.1:8000/api/v1/auth/activate
+Content-Type: application/json
+Accept: application/json
+
+{
+    "email": "staff2@amal.ps",
+    "password": "newpassword123"
+}
+######
+### إضافة مخزون دم جديد
+POST http://127.0.0.1:8000/api/v1/blood-inventories
+Accept: application/json
+Content-Type: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "O+",
+    "quantity": 15
+}
+#######
+### عرض مخزون الدم
+GET http://127.0.0.1:8000/api/v1/blood-inventories
+Accept: application/json
+########
+### إنشاء بنك دم جديد وممثله الرسمي
+POST http://127.0.0.1:8000/api/v1/banks
+Accept: application/json
+Content-Type: application/json
+
+{
+    "name": "بنك الدم المركزي - غزة",
+    "email": "central.blood@bank.com",
+    "phone": "0591234567",
+    "region": "غزة",
+    "rep_name": "أحمد محمد",
+    "rep_email": "ahmad.rep@bank.com",
+    "rep_phone": "0597654321"
+}
+#####
+### إنشاء طلب تبرع جديد
+POST http://127.0.0.1:8000/api/v1/donation-requests
+Accept: application/json
+Content-Type: application/json
+
+{
+    "blood_bank_id": 1,
+    "blood_type": "O+",
+    "quantity": 3,
+    "urgency_level": "high",
+    "notes": "حالة طارئة لعملية جراحية عاجلة"
+}
+######
+### تقديم استجابة لطلب تبرع
+POST http://127.0.0.1:8000/api/v1/donation-responses
+Accept: application/json
+Content-Type: application/json
+
+{
+    "donation_request_id": 1,
+    "user_id": 1,
+    "notes": "متبرع متاح وجاهز للحضور خلال ساعة"
+}
+######
+### جلب الإحصائيات العامة والتقارير
+GET http://127.0.0.1:8000/api/v1/reports/statistics
+Accept: application/json
+######
+### جلب إشعارات المستخدم
+GET http://127.0.0.1:8000/api/v1/notifications
+Accept: application/json
+Authorization: Bearer 1|2pzosusmWKcONZTQBtPYzFlqSt7Natnhfi9rWGJBb89f63bf
+### تحديد إشعار كمقروء
+PATCH http://127.0.0.1:8000/api/v1/notifications/NOTIFICATION_ID/read
+Accept: application/json
+Authorization: Bearer1|2pzosusmWKcONZTQBtPYzFlqSt7Natnhfi9rWGJBb89f63bf
+### تسجيل الدخول للحصول على Token جديد
+POST http://127.0.0.1:8000/api/v1/login
+Accept: application/json
+Content-Type: application/json
+
+{
+    "email": "emosami@gmail.com",
+    "password": "123456"
+}
