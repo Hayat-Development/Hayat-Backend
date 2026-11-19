@@ -15,6 +15,10 @@ return new class extends Migration
             $table->id();
             $table->string('name');
             $table->string('email')->unique();
+            $table->string('phone', 20)->unique();
+            $table->string('region');
+            $table->text('address')->nullable();
+            $table->string('status', 30)->default('active')->index();
             $table->timestamps();
         });
     }

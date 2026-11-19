@@ -2,121 +2,86 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
+use App\Models\User;
+use App\Rules\UniqueNationalId;
+use App\Support\Digits;
+use App\Support\NationalIdProtector;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 
 class StaffController extends Controller
 {
-    /**
-     * عرض قائمة الموظفين
-     */
     public function index(Request $request): JsonResponse
     {
-        $query = DB::table('users')->where('role', 'staff');
-
-        // البحث بالاسم أو البريد الإلكتروني
-        if ($request->has('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
-            });
-        }
-
-        $staff = $query->paginate(10);
-
-        return response()->json([
-            'status' => 'success',
-            'data' => $staff
-        ], 200);
+        $rep = $this->requireRepresentative($request);
+        $staff = User::query()->where('blood_bank_id', $rep->blood_bank_id)
+            ->where('role', UserRole::BankStaff->value)
+            ->when($request->string('search')->isNotEmpty(), function ($query) use ($request): void {
+                $search = $request->string('search')->toString();
+                $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
+            })->latest()->paginate(10);
+        return response()->json(['data' => $staff]);
     }
 
-    /**
-     * إضافة موظف جديد
-     */
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, NationalIdProtector $nationalIds): JsonResponse
     {
-        $validated = $request->validate([
+        $rep = $this->requireRepresentative($request);
+        $request->merge([
+            'email' => mb_strtolower(trim((string) $request->input('email'))),
+            'phone' => Digits::normalize((string) $request->input('phone')),
+            'national_id' => Digits::normalize((string) $request->input('national_id')),
+        ]);
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'phone' => ['required', 'string', 'unique:users,phone'],
-            'blood_bank_id' => ['required', 'exists:blood_banks,id'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'phone' => ['required', 'string', 'max:10', 'unique:users,phone'],
+            'national_id' => ['required', 'digits:9', app(UniqueNationalId::class)],
+            'password' => ['required', 'confirmed', Password::min(8)->letters()->mixedCase()->numbers()],
         ]);
-
-        // توليد رقم هويّة وهمي فريد لتجنب تكرار الـ Unique Key
-        $uniqueNationalId = 'ID-' . uniqid() . '-' . rand(100, 999);
-
-        $userId = DB::table('users')->insertGetId([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'phone' => $validated['phone'],
-            'national_id' => $uniqueNationalId,
-            'blood_bank_id' => $validated['blood_bank_id'],
-            'role' => 'staff',
-            'status' => 'pending',
-            'password' => Hash::make(uniqid()), // كلمة مرور مؤقتة
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        // تسجيل العملية في سجل التدقيق (Audit Logs)
-        DB::table('audit_logs')->insert([
-            'user_id' => null, // يمكن وضعه auth()->id() لاحقاً عند تفعيل المصادقة الكاملة
-            'action' => 'CREATE_STAFF',
-            'description' => 'تم إضافة موظف جديد بريد: ' . $validated['email'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'تم إضافة الموظف بنجاح وحالته معلقة بانتظار التفعيل.',
-            'data' => [
-                'id' => $userId,
-                'email' => $validated['email']
-            ]
-        ], 201);
+        $staff = DB::transaction(function () use ($data, $rep, $nationalIds): User {
+            $staff = User::create([
+                ...$data, 'national_id_hash' => $nationalIds->fingerprint($data['national_id']),
+                'blood_bank_id' => $rep->blood_bank_id, 'role' => UserRole::BankStaff,
+                'status' => UserStatus::PendingVerification, 'password' => $data['password'],
+            ]);
+            DB::table('audit_logs')->insert([
+                'user_id' => $rep->id, 'action' => 'CREATE_STAFF',
+                'description' => 'Created staff user '.$staff->id, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            return $staff;
+        });
+        return response()->json(['message' => 'تمت إضافة الموظف. عند أول تسجيل دخول سيُطلب منه تأكيد بريده.', 'data' => $staff], 201);
     }
 
-    /**
-     * تحديث حالة الموظف (تفعيل / إيقاف)
-     */
-    public function updateStatus(Request $request, $id): JsonResponse
+    public function updateStatus(Request $request, User $staff): JsonResponse
     {
-        $validated = $request->validate([
-            'status' => ['required', Rule::in(['active', 'suspended'])],
-        ]);
+        $rep = $this->requireRepresentative($request);
+        abort_unless($staff->role === UserRole::BankStaff && $staff->blood_bank_id === $rep->blood_bank_id, 404);
+        $data = $request->validate(['status' => ['required', Rule::in([UserStatus::Active->value, UserStatus::Suspended->value])]]);
+        DB::transaction(function () use ($staff, $rep, $data): void {
+            $staff->update(['status' => $data['status']]);
+            if ($data['status'] === UserStatus::Suspended->value) {
+                $staff->tokens()->delete();
+            }
+            DB::table('audit_logs')->insert([
+                'user_id' => $rep->id, 'action' => 'UPDATE_STAFF_STATUS',
+                'description' => 'Changed staff '.$staff->id.' status to '.$data['status'],
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        });
+        return response()->json(['message' => 'تم تحديث حالة الموظف بنجاح.', 'data' => $staff->fresh()]);
+    }
 
-        $user = DB::table('users')->where('id', $id)->first();
-
-        if (!$user) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'الموظف غير موجود.'
-            ], 404);
-        }
-
-        DB::table('users')->where('id', $id)->update([
-            'status' => $validated['status'],
-            'updated_at' => now(),
-        ]);
-
-        // تسجيل العملية في سجل التدقيق
-        DB::table('audit_logs')->insert([
-            'user_id' => null,
-            'action' => 'UPDATE_STAFF_STATUS',
-            'description' => 'تم تغيير حالة الموظف صاحب البريد ' . $user->email . ' إلى: ' . $validated['status'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'تم تحديث حالة الموظف بنجاح.',
-        ], 200);
+    private function requireRepresentative(Request $request): User
+    {
+        $user = $request->user();
+        abort_unless($user?->role === UserRole::BloodBankRep && $user->blood_bank_id, 403, 'إدارة الموظفين للممثل الرسمي فقط.');
+        return $user;
     }
 }

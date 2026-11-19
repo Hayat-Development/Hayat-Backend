@@ -33,6 +33,7 @@ class User extends Authenticatable
         'status',
         'password',
         'last_login_at',
+        'blood_bank_id',
     ];
 
     /**
@@ -72,6 +73,11 @@ class User extends Authenticatable
     public function organizationMembership(): HasOne
     {
         return $this->hasOne(OrganizationMembership::class);
+    }
+
+    public function bloodBank(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(BloodBank::class);
     }
 
     public function emailVerificationCodes(): HasMany

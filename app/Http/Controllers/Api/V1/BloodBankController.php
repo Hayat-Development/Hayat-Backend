@@ -2,107 +2,101 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
 use App\Models\User;
+use App\Rules\UniqueNationalId;
+use App\Support\Digits;
+use App\Support\NationalIdProtector;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 
-class BloodBankController extends Controller{
-    /**
-     * عرض قائمة بنوك الدم (خاص بمدير النظام)
-     */
+class BloodBankController extends Controller
+{
     public function index(Request $request): JsonResponse
     {
-        // جلب البنوك مع ممثليهم الرسميين إن وُجدوا
-        $banks = BloodBank::with(['users' => function($query) {
-            $query->where('role', 'bank_rep');
-        }])->get();
-
-        return response()->json([
-            'status' => 'success',
-            'data' => $banks
-        ]);
+        $this->requireAdmin($request);
+        return response()->json(['data' => BloodBank::query()
+            ->with(['users' => fn ($query) => $query->where('role', UserRole::BloodBankRep->value)])
+            ->latest()->paginate(15)]);
     }
 
-    /**
-     * إنشاء بنك دم جديد مع الممثل الرسمي الأول في عملية واحدة (DB::transaction)
-     */
-   public function store(Request $request): JsonResponse
+    public function store(Request $request, NationalIdProtector $nationalIds): JsonResponse
     {
-        $validated = $request->validate([
+        $this->requireAdmin($request);
+        $request->merge([
+            'email' => mb_strtolower(trim((string) $request->input('email'))),
+            'phone' => Digits::normalize((string) $request->input('phone')),
+            'representative' => array_merge((array) $request->input('representative', []), [
+                'email' => mb_strtolower(trim((string) $request->input('representative.email'))),
+                'phone' => Digits::normalize((string) $request->input('representative.phone')),
+                'national_id' => Digits::normalize((string) $request->input('representative.national_id')),
+            ]),
+        ]);
+        $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:120'],
-            'email' => ['required', 'email', 'unique:blood_banks,email', 'unique:users,email'],
-            'phone' => ['required', 'string', 'unique:users,phone'], // تم إزالة الشرط الخاص بجدول blood_banks إذا لم يكن العمود موجوداً
-            'region' => ['required', 'string'],
-            
-            // بيانات الممثل الرسمي الأول
-            'rep_name' => ['required', 'string'],
-            'rep_email' => ['required', 'email', 'unique:users,email'],
-            'rep_phone' => ['required', 'string', 'unique:users,phone'],
+            'email' => ['required', 'email', 'max:255', 'unique:blood_banks,email'],
+            'phone' => ['required', 'string', 'max:20', 'unique:blood_banks,phone'],
+            'region' => ['required', 'string', 'max:120'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'representative.name' => ['required', 'string', 'max:255'],
+            'representative.email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'representative.phone' => ['required', 'string', 'max:10', 'unique:users,phone'],
+            'representative.national_id' => ['required', 'digits:9', app(UniqueNationalId::class)],
+            'representative.password' => ['required', 'confirmed', Password::min(8)->letters()->mixedCase()->numbers()],
         ]);
 
-        return DB::transaction(function () use ($validated) {
-            // 1. إنشاء بنك الدم بحالة active افتراضياً (بدون تمرير phone إذا لم يكن العمود موجوداً، أو أضيفي العمود للجدول)
+        $result = DB::transaction(function () use ($data, $nationalIds): array {
             $bank = BloodBank::create([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'region' => $validated['region'],
-                'status' => 'active',
+                'name' => $data['name'], 'email' => $data['email'], 'phone' => $data['phone'],
+                'region' => $data['region'], 'address' => $data['address'] ?? null, 'status' => 'active',
             ]);
-
-            // 2. إنشاء الممثل الرسمي الأول وربطه بالبنك ودور bank_rep
-           // 2. إنشاء الممثل الرسمي الأول وربطه بالبنك ودور bank_rep
             $rep = User::create([
-                'name' => $validated['rep_name'],
-                'email' => $validated['rep_email'],
-                'phone' => $validated['rep_phone'],
-                'national_id' => '123456789', // إضافة قيمة مؤقتة لـ national_id لتجاوز الخطأ
-                'password' => Hash::make('12345678'), 
-                'role' => 'bank_rep',
-                'blood_bank_id' => $bank->id,
-                'status' => 'pending', 
+                'name' => $data['representative']['name'], 'email' => $data['representative']['email'],
+                'phone' => $data['representative']['phone'],
+                'national_id' => $data['representative']['national_id'],
+                'national_id_hash' => $nationalIds->fingerprint($data['representative']['national_id']),
+                'password' => $data['representative']['password'], 'role' => UserRole::BloodBankRep,
+                'status' => UserStatus::Active, 'email_verified_at' => now(), 'blood_bank_id' => $bank->id,
             ]);
-
-            return response()->json([
-                'status' => 'success',
-                'message' => 'تم إنشاء بنك الدم وممثله الرسمي بنجاح',
-                'data' => [
-                    'bank' => $bank,
-                    'representative' => $rep
-                ]
-            ], 201);
+            DB::table('audit_logs')->insert([
+                'user_id' => request()->user()->id, 'action' => 'CREATE_BLOOD_BANK',
+                'description' => 'Created blood bank '.$bank->id.' and representative '.$rep->id,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            return compact('bank', 'rep');
         });
+
+        return response()->json(['message' => 'تم إنشاء بنك الدم والممثل الرسمي بنجاح.', 'data' => [
+            'bank' => $result['bank'], 'representative' => $result['rep'],
+        ]], 201);
     }
 
-    /**
-     * إيقاف أو تفعيل بنك الدم (خاص بمدير النظام) 2.8-US
-     */
-    public function updateStatus(Request $request, $id): JsonResponse
+    public function updateStatus(Request $request, BloodBank $bank): JsonResponse
     {
-        $bank = BloodBank::findOrFail($id);
+        $this->requireAdmin($request);
+        $data = $request->validate(['status' => ['required', Rule::in(['active', 'suspended'])]]);
+        DB::transaction(function () use ($bank, $data): void {
+            $bank->update(['status' => $data['status']]);
+            if ($data['status'] === 'suspended') {
+                User::where('blood_bank_id', $bank->id)->each(fn (User $user) => $user->tokens()->delete());
+            }
+            DB::table('audit_logs')->insert([
+                'user_id' => request()->user()->id, 'action' => 'UPDATE_BLOOD_BANK_STATUS',
+                'description' => 'Changed blood bank '.$bank->id.' status to '.$data['status'],
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        });
+        return response()->json(['message' => 'تم تحديث حالة المؤسسة بنجاح.', 'data' => $bank->fresh()]);
+    }
 
-        $validated = $request->validate([
-            'status' => ['required', 'in:active,suspended']
-        ]);
-
-        $bank->update([
-            'status' => $validated['status']
-        ]);
-
-        // إذا تم إيقاف المؤسسة، نقوم بحذف توكنات كافة موظفيها وممثلها لتسجيل خروجهم فوراً
-        if ($validated['status'] === 'suspended') {
-            User::where('blood_bank_id', $bank->id)->each(function ($user) {
-                $user->tokens()->delete();
-            });
-        }
-
-        return response()->json([
-            'status' => 'success',
-            'message' => $validated['status'] === 'suspended' ? 'تم إيقاف المؤسسة بنجاح' : 'تم إعادة تفعيل المؤسسة بنجاح',
-            'data' => $bank
-        ]);
+    private function requireAdmin(Request $request): void
+    {
+        abort_unless($request->user()?->role === UserRole::SystemAdmin, 403, 'لا تملك صلاحية تنفيذ هذا الإجراء.');
     }
 }
