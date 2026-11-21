@@ -46,6 +46,12 @@ class StaffController extends Controller
         ], [
             'email.unique' => 'البريد الإلكتروني مستخدم مسبقاً.',
             'phone.unique' => 'رقم الجوال مستخدم مسبقاً.',
+            'national_id.digits' => 'رقم الهوية يجب أن يتكون من 9 أرقام.',
+            'password.min' => 'كلمة المرور يجب أن تتكون من 8 أحرف على الأقل.',
+            'password.letters' => 'كلمة المرور يجب أن تحتوي على حرف واحد على الأقل.',
+            'password.mixed' => 'كلمة المرور يجب أن تحتوي على حرف كبير وحرف صغير على الأقل.',
+            'password.numbers' => 'كلمة المرور يجب أن تحتوي على رقم واحد على الأقل.',
+            'password.confirmed' => 'كلمتا المرور غير متطابقتين.',
         ]);
         $staff = DB::transaction(function () use ($data, $rep, $nationalIds): User {
             $staff = User::create([
