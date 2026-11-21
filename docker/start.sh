@@ -24,4 +24,8 @@ for attempt in $(seq 1 30); do
     sleep 5
 done
 
+if [[ "${HAYAT_SEED_DEMO_DATA:-false}" == "true" ]]; then
+    php artisan db:seed --force
+fi
+
 exec /usr/bin/supervisord -n -c /etc/supervisord.conf

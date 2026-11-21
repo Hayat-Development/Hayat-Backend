@@ -57,6 +57,8 @@ services:
         value: true
       - key: HAYAT_ACCESS_TOKEN_EXPIRATION
         value: 10080
+      - key: HAYAT_SEED_DEMO_DATA
+        value: true
 
 databases:
   - name: hayat-postgres
