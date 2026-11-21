@@ -71,6 +71,41 @@ class EmailVerificationTest extends TestCase
         ])->assertOk();
     }
 
+    public function test_unverified_user_can_correct_email_and_receive_a_new_challenge(): void
+    {
+        [$user, $challenge] = $this->registeredChallenge();
+
+        $response = $this->patchJson('/api/v1/auth/email', [
+            'challenge_id' => $challenge->id,
+            'email' => 'corrected@gmail.com',
+        ])->assertOk()
+            ->assertJsonPath('data.email', 'co*******@gmail.com');
+
+        $user->refresh();
+        $this->assertSame('corrected@gmail.com', $user->email);
+        $this->assertDatabaseMissing('email_verification_codes', ['id' => $challenge->id]);
+
+        $newChallenge = EmailVerificationCode::query()->findOrFail($response->json('data.challenge_id'));
+        $code = Notification::sent($user, EmailVerificationCodeNotification::class)->last()->code;
+
+        $this->postJson('/api/v1/auth/email/verify', [
+            'challenge_id' => $newChallenge->id,
+            'code' => $code,
+        ])->assertOk();
+    }
+
+    public function test_fixed_verification_code_can_be_enabled_for_testing(): void
+    {
+        config()->set('hayat.email_verification.fixed_code', '111111');
+
+        [, $challenge] = $this->registeredChallenge();
+
+        $this->postJson('/api/v1/auth/email/verify', [
+            'challenge_id' => $challenge->id,
+            'code' => '111111',
+        ])->assertOk();
+    }
+
     /** @return array{User, EmailVerificationCode, string} */
     private function registeredChallenge(): array
     {

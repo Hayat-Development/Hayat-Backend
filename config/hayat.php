@@ -11,6 +11,7 @@ return [
 
     'email_verification' => [
         'code_length' => 6,
+        'fixed_code' => env('HAYAT_FIXED_VERIFICATION_CODE'),
         'expires_minutes' => 10,
         'max_attempts' => 5,
         'resend_after_seconds' => 60,

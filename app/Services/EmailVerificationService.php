@@ -116,8 +116,39 @@ class EmailVerificationService
             ->first();
     }
 
+    /** @return array{challenge: EmailVerificationCode, code: string} */
+    public function changeEmail(string $challengeId, string $email): array
+    {
+        return DB::transaction(function () use ($challengeId, $email): array {
+            $challenge = EmailVerificationCode::query()->with('user')->lockForUpdate()->findOrFail($challengeId);
+            $user = $challenge->user;
+
+            if ($user->email_verified_at !== null) {
+                throw ValidationException::withMessages([
+                    'challenge_id' => ['تم تأكيد البريد الإلكتروني مسبقاً.'],
+                ]);
+            }
+
+            if (User::query()->where('email', $email)->whereKeyNot($user->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'email' => ['البريد الإلكتروني مستخدم مسبقاً.'],
+                ]);
+            }
+
+            $user->forceFill(['email' => $email, 'email_verified_at' => null])->save();
+
+            return $this->issue($user);
+        });
+    }
+
     private function generateCode(): string
     {
+        $fixedCode = config('hayat.email_verification.fixed_code');
+
+        if (is_string($fixedCode) && preg_match('/^\d{6}$/', $fixedCode) === 1) {
+            return $fixedCode;
+        }
+
         $length = (int) config('hayat.email_verification.code_length', 6);
         $maximum = (10 ** $length) - 1;
 

@@ -55,6 +55,9 @@ services:
         value: 10
       - key: HAYAT_REQUIRE_EMAIL_DNS
         value: true
+      # Testing only: remove this variable to restore random verification codes.
+      - key: HAYAT_FIXED_VERIFICATION_CODE
+        value: 111111
       - key: HAYAT_ACCESS_TOKEN_EXPIRATION
         value: 10080
       - key: HAYAT_SEED_DEMO_DATA
