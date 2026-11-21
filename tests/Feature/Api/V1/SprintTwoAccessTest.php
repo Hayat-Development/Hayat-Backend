@@ -164,4 +164,26 @@ class SprintTwoAccessTest extends TestCase
         $this->assertSame(UserStatus::Suspended, $user->fresh()->status);
         $this->assertSame('Repeated misuse of the platform', $user->fresh()->suspension_reason);
     }
+
+    public function test_duplicate_staff_contact_and_identity_errors_are_returned_clearly(): void
+    {
+        $bank = BloodBank::create(['name' => 'First', 'email' => 'first@example.com', 'phone' => '111', 'region' => 'Gaza']);
+        $rep = User::factory()->create(['role' => UserRole::BloodBankRep, 'blood_bank_id' => $bank->id]);
+        $existing = User::factory()->create();
+
+        $response = $this->withToken($rep->createToken('test')->plainTextToken)
+            ->postJson('/api/v1/org/staff', [
+                'name' => 'Duplicate User',
+                'email' => $existing->email,
+                'phone' => $existing->phone,
+                'national_id' => $existing->national_id,
+                'password' => 'Password1',
+                'password_confirmation' => 'Password1',
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email', 'phone', 'national_id']);
+
+        $this->assertSame('البريد الإلكتروني مستخدم مسبقاً.', $response->json('errors.email.0'));
+        $this->assertSame('رقم الجوال مستخدم مسبقاً.', $response->json('errors.phone.0'));
+        $this->assertSame('رقم الهوية مستخدم مسبقًا.', $response->json('errors.national_id.0'));
+    }
 }

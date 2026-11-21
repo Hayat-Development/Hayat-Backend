@@ -43,6 +43,9 @@ class StaffController extends Controller
             'phone' => ['required', 'string', 'max:10', 'unique:users,phone'],
             'national_id' => ['required', 'digits:9', app(UniqueNationalId::class)],
             'password' => ['required', 'confirmed', Password::min(8)->letters()->mixedCase()->numbers()],
+        ], [
+            'email.unique' => 'البريد الإلكتروني مستخدم مسبقاً.',
+            'phone.unique' => 'رقم الجوال مستخدم مسبقاً.',
         ]);
         $staff = DB::transaction(function () use ($data, $rep, $nationalIds): User {
             $staff = User::create([
