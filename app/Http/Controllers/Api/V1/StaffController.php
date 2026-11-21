@@ -63,15 +63,22 @@ class StaffController extends Controller
     {
         $rep = $this->requireRepresentative($request);
         abort_unless($staff->role === UserRole::BankStaff && $staff->blood_bank_id === $rep->blood_bank_id, 404);
-        $data = $request->validate(['status' => ['required', Rule::in([UserStatus::Active->value, UserStatus::Suspended->value])]]);
+        $data = $request->validate([
+            'status' => ['required', Rule::in([UserStatus::Active->value, UserStatus::Suspended->value])],
+            'reason' => ['required_if:status,suspended', 'nullable', 'string', 'min:3', 'max:500'],
+        ], [
+            'reason.required_if' => 'سبب التوقيف مطلوب.',
+            'reason.min' => 'سبب التوقيف يجب أن يكون 3 أحرف على الأقل.',
+        ]);
         DB::transaction(function () use ($staff, $rep, $data): void {
-            $staff->update(['status' => $data['status']]);
+            $reason = $data['status'] === UserStatus::Suspended->value ? trim($data['reason']) : null;
+            $staff->update(['status' => $data['status'], 'suspension_reason' => $reason]);
             if ($data['status'] === UserStatus::Suspended->value) {
                 $staff->tokens()->delete();
             }
             DB::table('audit_logs')->insert([
                 'user_id' => $rep->id, 'action' => 'UPDATE_STAFF_STATUS',
-                'description' => 'Changed staff '.$staff->id.' status to '.$data['status'],
+                'description' => 'Changed staff '.$staff->id.' status to '.$data['status'].($reason ? ': '.$reason : ''),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         });

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class BloodBank extends Model
 {
-    protected $fillable = ['name', 'email', 'phone', 'region', 'address', 'status'];
+    protected $fillable = ['name', 'email', 'phone', 'region', 'address', 'status', 'suspension_reason'];
 
     public function users(): HasMany
     {

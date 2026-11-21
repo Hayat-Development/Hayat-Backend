@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\BloodBankController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\LookupController;
@@ -24,6 +25,8 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/banks', [BloodBankController::class, 'index']);
         Route::post('/banks', [BloodBankController::class, 'store']);
         Route::patch('/banks/{bank}/status', [BloodBankController::class, 'updateStatus']);
+        Route::get('/admin/users', [AdminUserController::class, 'index']);
+        Route::patch('/admin/users/{user}/status', [AdminUserController::class, 'updateStatus']);
         Route::get('/org/staff', [StaffController::class, 'index']);
         Route::post('/org/staff', [StaffController::class, 'store']);
         Route::patch('/org/staff/{staff}/status', [StaffController::class, 'updateStatus']);

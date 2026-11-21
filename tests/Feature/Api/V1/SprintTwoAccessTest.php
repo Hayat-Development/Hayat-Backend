@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Models\BloodBank;
 use App\Models\User;
 use App\Notifications\EmailVerificationCodeNotification;
@@ -18,7 +19,7 @@ class SprintTwoAccessTest extends TestCase
     {
         $admin = User::factory()->systemAdmin()->create();
         $payload = [
-            'name' => 'Central Blood Bank', 'email' => 'bank@example.com', 'phone' => '082345678',
+            'name' => 'Central Blood Bank',
             'region' => 'Gaza', 'address' => 'Main Street',
             'representative' => [
                 'name' => 'Bank Representative', 'email' => 'rep@example.com', 'phone' => '0591111111',
@@ -31,12 +32,11 @@ class SprintTwoAccessTest extends TestCase
             ->postJson('/api/v1/banks', $payload)->assertCreated()
             ->assertJsonPath('data.representative.role', UserRole::BloodBankRep->value);
 
-        $this->assertDatabaseHas('blood_banks', ['email' => 'bank@example.com']);
+        $this->assertDatabaseHas('blood_banks', ['email' => 'rep@example.com', 'phone' => '0591111111']);
         $this->assertDatabaseHas('users', ['email' => 'rep@example.com', 'blood_bank_id' => 1]);
 
         $donor = User::factory()->create();
         $this->app['auth']->forgetGuards();
-        $payload['email'] = 'second-bank@example.com';
         $payload['representative']['email'] = 'second-rep@example.com';
         $this->withToken($donor->createToken('test')->plainTextToken)
             ->postJson('/api/v1/banks', $payload)->assertForbidden();
@@ -59,6 +59,7 @@ class SprintTwoAccessTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'staff@example.com', 'blood_bank_id' => $firstBank->id]);
         $this->withToken($token)->patchJson('/api/v1/org/staff/'.$otherStaff->id.'/status', [
             'status' => 'suspended',
+            'reason' => 'User policy violation',
         ])->assertNotFound();
 
         $ordinaryStaff = User::factory()->create(['role' => UserRole::BankStaff, 'blood_bank_id' => $firstBank->id]);
@@ -97,7 +98,9 @@ class SprintTwoAccessTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withToken($repToken)->patchJson('/api/v1/org/staff/'.$staff->id.'/status', [
             'status' => 'suspended',
+            'reason' => 'Repeated policy violation',
         ])->assertOk();
+        $this->assertSame('Repeated policy violation', $staff->fresh()->suspension_reason);
         $this->assertDatabaseMissing('personal_access_tokens', ['token' => hash('sha256', explode('|', $staffToken, 2)[1])]);
 
         $this->app['auth']->forgetGuards();
@@ -112,7 +115,11 @@ class SprintTwoAccessTest extends TestCase
         $repToken = $rep->createToken('test')->plainTextToken;
 
         $this->withToken($admin->createToken('test')->plainTextToken)
-            ->patchJson('/api/v1/banks/'.$bank->id.'/status', ['status' => 'suspended'])->assertOk();
+            ->patchJson('/api/v1/banks/'.$bank->id.'/status', [
+                'status' => 'suspended',
+                'reason' => 'License expired',
+            ])->assertOk();
+        $this->assertSame('License expired', $bank->fresh()->suspension_reason);
         $this->assertDatabaseCount('personal_access_tokens', 1);
 
         $this->app['auth']->forgetGuards();
@@ -122,5 +129,39 @@ class SprintTwoAccessTest extends TestCase
 
         $this->app['auth']->forgetGuards();
         $this->withToken($repToken)->getJson('/api/v1/auth/me')->assertUnauthorized();
+    }
+
+    public function test_suspension_requires_a_reason(): void
+    {
+        $admin = User::factory()->systemAdmin()->create();
+        $bank = BloodBank::create(['name' => 'First', 'email' => 'first@example.com', 'phone' => '111', 'region' => 'Gaza']);
+
+        $this->withToken($admin->createToken('test')->plainTextToken)
+            ->patchJson('/api/v1/banks/'.$bank->id.'/status', ['status' => 'suspended'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('reason');
+    }
+
+    public function test_admin_can_suspend_a_user_only_with_a_reason(): void
+    {
+        $admin = User::factory()->systemAdmin()->create();
+        $user = User::factory()->create();
+        $token = $admin->createToken('test')->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/v1/admin/users')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $user->id);
+
+        $this->withToken($token)->patchJson('/api/v1/admin/users/'.$user->id.'/status', [
+            'status' => 'suspended',
+        ])->assertUnprocessable()->assertJsonValidationErrors('reason');
+
+        $this->withToken($token)->patchJson('/api/v1/admin/users/'.$user->id.'/status', [
+            'status' => 'suspended',
+            'reason' => 'Repeated misuse of the platform',
+        ])->assertOk();
+
+        $this->assertSame(UserStatus::Suspended, $user->fresh()->status);
+        $this->assertSame('Repeated misuse of the platform', $user->fresh()->suspension_reason);
     }
 }

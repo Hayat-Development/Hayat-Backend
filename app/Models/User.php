@@ -31,6 +31,7 @@ class User extends Authenticatable
         'national_id_hash',
         'role',
         'status',
+        'suspension_reason',
         'password',
         'last_login_at',
         'blood_bank_id',
