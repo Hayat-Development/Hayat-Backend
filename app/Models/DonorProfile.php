@@ -18,6 +18,9 @@ class DonorProfile extends Model
         'city',
         'area',
         'last_donation_date',
+        'is_available',
+        'visible_to_banks',
+        'notify_enabled',
     ];
 
     protected function casts(): array
@@ -25,11 +28,21 @@ class DonorProfile extends Model
         return [
             'blood_type_status' => BloodTypeStatus::class,
             'last_donation_date' => 'date:Y-m-d',
+            'is_available' => 'boolean',
+            'visible_to_banks' => 'boolean',
+            'notify_enabled' => 'boolean',
+            'profile_version' => 'integer',
+            'blood_type_verified_at' => 'datetime',
         ];
     }
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function bloodTypeVerifiedByBank(): BelongsTo
+    {
+        return $this->belongsTo(BloodBank::class, 'blood_type_verified_by_blood_bank_id');
     }
 }

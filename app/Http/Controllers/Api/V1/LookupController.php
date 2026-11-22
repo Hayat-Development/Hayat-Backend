@@ -7,6 +7,15 @@ use Illuminate\Http\JsonResponse;
 
 class LookupController extends Controller
 {
+    public function locations(): JsonResponse
+    {
+        $locations = collect(config('hayat_locations'))
+            ->map(fn (array $areas, string $city): array => ['city' => $city, 'areas' => $areas])
+            ->values();
+
+        return response()->json(['data' => $locations]);
+    }
+
     public function bloodTypes(): JsonResponse
     {
         return response()->json([

@@ -18,6 +18,8 @@ class AdminUserController extends Controller
         $this->requireAdmin($request);
 
         $users = User::query()
+            ->with('donorProfile:user_id,blood_type,blood_type_status,blood_type_verified_at,blood_type_verified_by_blood_bank_id,blood_type_verified_by_user_id')
+            ->with('donorProfile.bloodTypeVerifiedByBank:id,name')
             ->where('role', '!=', UserRole::SystemAdmin->value)
             ->when($request->string('search')->isNotEmpty(), function ($query) use ($request): void {
                 $search = $request->string('search')->toString();

@@ -71,6 +71,11 @@ class User extends Authenticatable
         return $this->hasOne(DonorProfile::class);
     }
 
+    public function donorEmailChange(): HasOne
+    {
+        return $this->hasOne(DonorEmailChange::class);
+    }
+
     public function organizationMembership(): HasOne
     {
         return $this->hasOne(OrganizationMembership::class);

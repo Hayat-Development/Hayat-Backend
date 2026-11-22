@@ -3,10 +3,13 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\BloodBankController;
+use App\Http\Controllers\Api\V1\DonorEmailChangeController;
+use App\Http\Controllers\Api\V1\DonorProfileController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\LookupController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\StaffController;
+use App\Http\Middleware\EnsureDonorAccount;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -18,6 +21,18 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:forgot-password');
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:reset-password');
     Route::get('/lookups/blood-types', [LookupController::class, 'bloodTypes'])->middleware('throttle:api');
+    Route::get('/lookups/locations', [LookupController::class, 'locations'])->middleware('throttle:api');
+
+    Route::prefix('donor')->middleware(['auth:sanctum', EnsureDonorAccount::class, 'active.account', 'throttle:api'])
+        ->group(function (): void {
+            Route::get('/profile', [DonorProfileController::class, 'show']);
+            Route::patch('/profile', [DonorProfileController::class, 'update']);
+            Route::patch('/preferences', [DonorProfileController::class, 'preferences']);
+            Route::post('/profile/email/change', [DonorEmailChangeController::class, 'start'])->middleware('throttle:donor-email-send');
+            Route::post('/profile/email/resend', [DonorEmailChangeController::class, 'resend'])->middleware('throttle:donor-email-send');
+            Route::post('/profile/email/verify', [DonorEmailChangeController::class, 'verify']);
+            Route::delete('/profile/email/change', [DonorEmailChangeController::class, 'cancel']);
+        });
 
     Route::middleware(['auth:sanctum', 'active.account', 'throttle:api'])->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
