@@ -37,4 +37,20 @@ class DatabaseSeederTest extends TestCase
         $this->assertSame(1, User::query()->where('email', 'admin@hayat.ps')->count());
         $this->assertSame(4, BloodBank::query()->count());
     }
+
+    public function test_seeding_does_not_recreate_deleted_demo_records(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $bank = BloodBank::where('email', 'bloodbank@shifa.ps')->firstOrFail();
+        $representative = User::where('email', 'rep.nasser@hayat.ps')->firstOrFail();
+
+        $bank->delete();
+        $representative->delete();
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSoftDeleted($bank);
+        $this->assertSoftDeleted($representative);
+        $this->assertSame(4, BloodBank::withTrashed()->count());
+        $this->assertSame(5, User::withTrashed()->count());
+    }
 }

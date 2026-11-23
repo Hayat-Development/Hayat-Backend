@@ -39,11 +39,14 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/banks', [BloodBankController::class, 'index']);
         Route::post('/banks', [BloodBankController::class, 'store']);
-        Route::patch('/banks/{bank}/status', [BloodBankController::class, 'updateStatus']);
+        Route::patch('/banks/{bankId}/status', [BloodBankController::class, 'updateStatus'])->whereNumber('bankId');
+        Route::delete('/banks/{bankId}/permanent', [BloodBankController::class, 'destroyPermanently'])->whereNumber('bankId');
         Route::get('/admin/users', [AdminUserController::class, 'index']);
-        Route::patch('/admin/users/{user}/status', [AdminUserController::class, 'updateStatus']);
+        Route::patch('/admin/users/{userId}/status', [AdminUserController::class, 'updateStatus'])->whereNumber('userId');
+        Route::delete('/admin/users/{userId}/permanent', [AdminUserController::class, 'destroyPermanently'])->whereNumber('userId');
         Route::get('/org/staff', [StaffController::class, 'index']);
         Route::post('/org/staff', [StaffController::class, 'store']);
-        Route::patch('/org/staff/{staff}/status', [StaffController::class, 'updateStatus']);
+        Route::patch('/org/staff/{staffId}/status', [StaffController::class, 'updateStatus'])->whereNumber('staffId');
+        Route::delete('/org/staff/{staffId}/permanent', [StaffController::class, 'destroyPermanently'])->whereNumber('staffId');
     });
 });

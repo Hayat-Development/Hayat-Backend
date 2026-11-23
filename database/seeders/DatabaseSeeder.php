@@ -84,6 +84,10 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($hospitals as $hospital) {
+            if (BloodBank::onlyTrashed()->where('email', $hospital['email'])->exists()) {
+                continue;
+            }
+
             $bank = BloodBank::query()->updateOrCreate(
                 ['email' => $hospital['email']],
                 [
@@ -94,6 +98,10 @@ class DatabaseSeeder extends Seeder
                     'status' => 'active',
                 ]
             );
+
+            if (User::onlyTrashed()->where('email', $hospital['rep_email'])->exists()) {
+                continue;
+            }
 
             User::query()->updateOrCreate(
                 ['email' => $hospital['rep_email']],

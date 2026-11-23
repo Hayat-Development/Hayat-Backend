@@ -3,13 +3,12 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\UserRole;
-use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\UserSuspensionService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
 class AdminUserController extends Controller
 {
@@ -17,10 +16,10 @@ class AdminUserController extends Controller
     {
         $this->requireAdmin($request);
 
-        $users = User::query()
+        $users = $this->manageUsers()
+            ->inSuspensionList($request->has('suspended') ? $request->boolean('suspended') : null)
             ->with('donorProfile:user_id,blood_type,blood_type_status,blood_type_verified_at,blood_type_verified_by_blood_bank_id,blood_type_verified_by_user_id')
             ->with('donorProfile.bloodTypeVerifiedByBank:id,name')
-            ->where('role', '!=', UserRole::SystemAdmin->value)
             ->when($request->string('search')->isNotEmpty(), function ($query) use ($request): void {
                 $search = $request->string('search')->toString();
                 $query->where(fn ($nested) => $nested
@@ -34,40 +33,24 @@ class AdminUserController extends Controller
         return response()->json(['data' => $users]);
     }
 
-    public function updateStatus(Request $request, User $user): JsonResponse
+    public function updateStatus(Request $request, int $userId, UserSuspensionService $suspensions): JsonResponse
     {
-        $admin = $this->requireAdmin($request);
-        abort_if($user->role === UserRole::SystemAdmin, 403, 'لا يمكن تعديل حالة مدير نظام آخر.');
+        $this->requireAdmin($request);
+        $user = $suspensions->update($request, $this->manageUsers(), $userId, 'ADMIN_UPDATE_USER_STATUS');
 
-        $data = $request->validate([
-            'status' => ['required', Rule::in([UserStatus::Active->value, UserStatus::Suspended->value])],
-            'reason' => ['required_if:status,suspended', 'nullable', 'string', 'min:3', 'max:500'],
-        ], [
-            'reason.required_if' => 'سبب التوقيف مطلوب.',
-            'reason.min' => 'سبب التوقيف يجب أن يكون 3 أحرف على الأقل.',
-        ]);
+        return response()->json(['message' => 'تم تحديث حالة المستخدم بنجاح.', 'data' => $user]);
+    }
 
-        DB::transaction(function () use ($admin, $user, $data): void {
-            $reason = $data['status'] === UserStatus::Suspended->value ? trim($data['reason']) : null;
-            $user->update(['status' => $data['status'], 'suspension_reason' => $reason]);
+    public function destroyPermanently(Request $request, int $userId, UserSuspensionService $suspensions): JsonResponse
+    {
+        $suspensions->deletePermanently($this->requireAdmin($request), $this->manageUsers(), $userId, 'ADMIN_DELETE_USER');
 
-            if ($data['status'] === UserStatus::Suspended->value) {
-                $user->tokens()->delete();
-            }
+        return response()->json(['message' => 'تم حذف المستخدم نهائيًا.']);
+    }
 
-            DB::table('audit_logs')->insert([
-                'user_id' => $admin->id,
-                'action' => 'ADMIN_UPDATE_USER_STATUS',
-                'description' => 'Changed user '.$user->id.' status to '.$data['status'].($reason ? ': '.$reason : ''),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        });
-
-        return response()->json([
-            'message' => 'تم تحديث حالة المستخدم بنجاح.',
-            'data' => $user->fresh(),
-        ]);
+    private function manageUsers(): Builder
+    {
+        return User::query()->where('role', '!=', UserRole::SystemAdmin->value);
     }
 
     private function requireAdmin(Request $request): User

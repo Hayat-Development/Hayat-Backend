@@ -33,8 +33,8 @@ class EmailVerificationService
     public function resend(string $challengeId): array
     {
         return DB::transaction(function () use ($challengeId): array {
-            $challenge = EmailVerificationCode::query()->with('user')->lockForUpdate()->findOrFail($challengeId);
-            $user = $challenge->user;
+            $challenge = EmailVerificationCode::query()->lockForUpdate()->findOrFail($challengeId);
+            $user = $this->verificationUser($challenge);
 
             if ($user->email_verified_at !== null) {
                 throw ValidationException::withMessages(['challenge_id' => ['تم تأكيد البريد الإلكتروني مسبقًا.']]);
@@ -68,8 +68,8 @@ class EmailVerificationService
     public function verify(string $challengeId, string $code): User
     {
         $result = DB::transaction(function () use ($challengeId, $code): array {
-            $challenge = EmailVerificationCode::query()->with('user')->lockForUpdate()->findOrFail($challengeId);
-            $user = $challenge->user;
+            $challenge = EmailVerificationCode::query()->lockForUpdate()->findOrFail($challengeId);
+            $user = $this->verificationUser($challenge);
 
             if ($user->email_verified_at !== null) {
                 return ['user' => $user];
@@ -120,8 +120,8 @@ class EmailVerificationService
     public function changeEmail(string $challengeId, string $email): array
     {
         return DB::transaction(function () use ($challengeId, $email): array {
-            $challenge = EmailVerificationCode::query()->with('user')->lockForUpdate()->findOrFail($challengeId);
-            $user = $challenge->user;
+            $challenge = EmailVerificationCode::query()->lockForUpdate()->findOrFail($challengeId);
+            $user = $this->verificationUser($challenge);
 
             if ($user->email_verified_at !== null) {
                 throw ValidationException::withMessages([
@@ -139,6 +139,14 @@ class EmailVerificationService
 
             return $this->issue($user);
         });
+    }
+
+    private function verificationUser(EmailVerificationCode $challenge): User
+    {
+        $user = User::query()->lockForUpdate()->findOrFail($challenge->user_id);
+        abort_if($user->status === UserStatus::Suspended, 403, 'هذا الحساب موقوف.');
+
+        return $user;
     }
 
     private function generateCode(): string

@@ -7,12 +7,13 @@ use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Rules\UniqueNationalId;
+use App\Services\UserSuspensionService;
 use App\Support\Digits;
 use App\Support\NationalIdProtector;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 class StaffController extends Controller
@@ -20,8 +21,8 @@ class StaffController extends Controller
     public function index(Request $request): JsonResponse
     {
         $rep = $this->requireRepresentative($request);
-        $staff = User::query()->where('blood_bank_id', $rep->blood_bank_id)
-            ->where('role', UserRole::BankStaff->value)
+        $staff = $this->bankStaff($rep)
+            ->inSuspensionList($request->has('suspended') ? $request->boolean('suspended') : null)
             ->when($request->string('search')->isNotEmpty(), function ($query) use ($request): void {
                 $search = $request->string('search')->toString();
                 $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
@@ -68,30 +69,25 @@ class StaffController extends Controller
         return response()->json(['message' => 'تمت إضافة الموظف. عند أول تسجيل دخول سيُطلب منه تأكيد بريده.', 'data' => $staff], 201);
     }
 
-    public function updateStatus(Request $request, User $staff): JsonResponse
+    public function updateStatus(Request $request, int $staffId, UserSuspensionService $suspensions): JsonResponse
     {
         $rep = $this->requireRepresentative($request);
-        abort_unless($staff->role === UserRole::BankStaff && $staff->blood_bank_id === $rep->blood_bank_id, 404);
-        $data = $request->validate([
-            'status' => ['required', Rule::in([UserStatus::Active->value, UserStatus::Suspended->value])],
-            'reason' => ['required_if:status,suspended', 'nullable', 'string', 'min:3', 'max:500'],
-        ], [
-            'reason.required_if' => 'سبب التوقيف مطلوب.',
-            'reason.min' => 'سبب التوقيف يجب أن يكون 3 أحرف على الأقل.',
-        ]);
-        DB::transaction(function () use ($staff, $rep, $data): void {
-            $reason = $data['status'] === UserStatus::Suspended->value ? trim($data['reason']) : null;
-            $staff->update(['status' => $data['status'], 'suspension_reason' => $reason]);
-            if ($data['status'] === UserStatus::Suspended->value) {
-                $staff->tokens()->delete();
-            }
-            DB::table('audit_logs')->insert([
-                'user_id' => $rep->id, 'action' => 'UPDATE_STAFF_STATUS',
-                'description' => 'Changed staff '.$staff->id.' status to '.$data['status'].($reason ? ': '.$reason : ''),
-                'created_at' => now(), 'updated_at' => now(),
-            ]);
-        });
-        return response()->json(['message' => 'تم تحديث حالة الموظف بنجاح.', 'data' => $staff->fresh()]);
+        $staff = $suspensions->update($request, $this->bankStaff($rep), $staffId, 'UPDATE_STAFF_STATUS');
+
+        return response()->json(['message' => 'تم تحديث حالة الموظف بنجاح.', 'data' => $staff]);
+    }
+
+    public function destroyPermanently(Request $request, int $staffId, UserSuspensionService $suspensions): JsonResponse
+    {
+        $rep = $this->requireRepresentative($request);
+        $suspensions->deletePermanently($rep, $this->bankStaff($rep), $staffId, 'DELETE_STAFF');
+
+        return response()->json(['message' => 'تم حذف الموظف نهائيًا.']);
+    }
+
+    private function bankStaff(User $rep): Builder
+    {
+        return User::query()->where('blood_bank_id', $rep->blood_bank_id)->where('role', UserRole::BankStaff->value);
     }
 
     private function requireRepresentative(Request $request): User

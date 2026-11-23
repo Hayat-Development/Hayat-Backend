@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class BloodBankController extends Controller
 {
@@ -22,6 +23,7 @@ class BloodBankController extends Controller
     {
         $this->requireAdmin($request);
         return response()->json(['data' => BloodBank::query()
+            ->inSuspensionList($request->has('suspended') ? $request->boolean('suspended') : null)
             ->with(['users' => fn ($query) => $query->where('role', UserRole::BloodBankRep->value)])
             ->latest()->paginate(15)]);
     }
@@ -75,7 +77,7 @@ class BloodBankController extends Controller
         ]], 201);
     }
 
-    public function updateStatus(Request $request, BloodBank $bank): JsonResponse
+    public function updateStatus(Request $request, int $bankId): JsonResponse
     {
         $this->requireAdmin($request);
         $data = $request->validate([
@@ -85,19 +87,60 @@ class BloodBankController extends Controller
             'reason.required_if' => 'سبب التوقيف مطلوب.',
             'reason.min' => 'سبب التوقيف يجب أن يكون 3 أحرف على الأقل.',
         ]);
-        DB::transaction(function () use ($bank, $data): void {
+        $bank = DB::transaction(function () use ($bankId, $data): BloodBank {
+            $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
+            abort_if($bank->trashed() && $data['status'] === 'suspended', 409, 'هذه المؤسسة موقوفة بالفعل.');
             $reason = $data['status'] === 'suspended' ? trim($data['reason']) : null;
-            $bank->update(['status' => $data['status'], 'suspension_reason' => $reason]);
+            $bank->fill(['status' => $data['status'], 'suspension_reason' => $reason]);
+            if ($bank->trashed()) {
+                $bank->restore();
+            } else {
+                $bank->save();
+            }
             if ($data['status'] === 'suspended') {
-                User::where('blood_bank_id', $bank->id)->each(fn (User $user) => $user->tokens()->delete());
+                $this->revokeBankTokens($bank);
             }
             DB::table('audit_logs')->insert([
                 'user_id' => request()->user()->id, 'action' => 'UPDATE_BLOOD_BANK_STATUS',
                 'description' => 'Changed blood bank '.$bank->id.' status to '.$data['status'].($reason ? ': '.$reason : ''),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            return $bank;
         });
-        return response()->json(['message' => 'تم تحديث حالة المؤسسة بنجاح.', 'data' => $bank->fresh()]);
+        return response()->json(['message' => 'تم تحديث حالة المؤسسة بنجاح.', 'data' => $bank]);
+    }
+
+    public function destroyPermanently(Request $request, int $bankId): JsonResponse
+    {
+        $this->requireAdmin($request);
+
+        DB::transaction(function () use ($request, $bankId): void {
+            $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
+            abort_unless($bank->trashed() || $bank->status === 'suspended', 409, 'أوقف المؤسسة قبل حذفها نهائيًا.');
+
+            $hasHistory = DB::table('blood_inventories')->where('blood_bank_id', $bankId)->exists()
+                || DB::table('donor_profiles')->where('blood_type_verified_by_blood_bank_id', $bankId)->exists();
+            abort_if($hasHistory, 409, 'لا يمكن حذف المؤسسة نهائيًا لارتباطها بسجلات محفوظة. يمكن إبقاؤها موقوفة.');
+
+            $this->revokeBankTokens($bank);
+            $bank->forceDelete();
+            DB::table('audit_logs')->insert([
+                'user_id' => $request->user()->id,
+                'action' => 'DELETE_BLOOD_BANK',
+                'description' => 'Permanently deleted blood bank '.$bankId,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        });
+
+        return response()->json(['message' => 'تم حذف المؤسسة نهائيًا.']);
+    }
+
+    private function revokeBankTokens(BloodBank $bank): void
+    {
+        PersonalAccessToken::query()
+            ->where('tokenable_type', (new User)->getMorphClass())
+            ->whereIn('tokenable_id', $bank->users()->withTrashed()->select('id'))
+            ->delete();
     }
 
     private function requireAdmin(Request $request): void

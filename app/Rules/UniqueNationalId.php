@@ -15,7 +15,7 @@ class UniqueNationalId implements ValidationRule
     {
         $fingerprint = $this->protector->fingerprint((string) $value);
 
-        if (User::query()->where('national_id_hash', $fingerprint)->exists()) {
+        if (User::withTrashed()->where('national_id_hash', $fingerprint)->exists()) {
             $fail('رقم الهوية مستخدم مسبقًا.');
         }
     }
