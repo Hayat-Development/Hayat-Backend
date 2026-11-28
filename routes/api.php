@@ -21,6 +21,7 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:forgot-password');
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:reset-password');
     Route::get('/lookups/blood-types', [LookupController::class, 'bloodTypes'])->middleware('throttle:api');
+    Route::get('/lookups/blood-banks', [LookupController::class, 'bloodBanks'])->middleware('throttle:api');
     Route::get('/lookups/locations', [LookupController::class, 'locations'])->middleware('throttle:api');
 
     Route::prefix('donor')->middleware(['auth:sanctum', EnsureDonorAccount::class, 'active.account', 'throttle:api'])

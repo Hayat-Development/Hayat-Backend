@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\NationalIdProtector;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 class DatabaseSeeder extends Seeder
 {
@@ -19,6 +20,16 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        DB::transaction(fn () => $this->seedDemoData());
+    }
+
+    private function seedDemoData(): void
+    {
+        // The protected demo administrator is installed in the same transaction as the fixtures.
+        if (User::withTrashed()->where('email', 'admin@hayat.ps')->exists()) {
+            return;
+        }
+
         $nationalIds = app(NationalIdProtector::class);
 
         User::query()->updateOrCreate(

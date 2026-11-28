@@ -118,11 +118,25 @@ class BloodBankController extends Controller
             $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
             abort_unless($bank->trashed() || $bank->status === 'suspended', 409, 'أوقف المؤسسة قبل حذفها نهائيًا.');
 
-            $hasHistory = DB::table('blood_inventories')->where('blood_bank_id', $bankId)->exists()
-                || DB::table('donor_profiles')->where('blood_type_verified_by_blood_bank_id', $bankId)->exists();
-            abort_if($hasHistory, 409, 'لا يمكن حذف المؤسسة نهائيًا لارتباطها بسجلات محفوظة. يمكن إبقاؤها موقوفة.');
+            $team = $bank->users()->withTrashed()
+                ->whereIn('role', [UserRole::BloodBankRep->value, UserRole::BankStaff->value])
+                ->lockForUpdate()->get();
 
-            $this->revokeBankTokens($bank);
+            DB::table('donation_requests')
+                ->where(fn ($query) => $query->where('institution_id', $bankId)
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('institution_id')
+                        ->whereIn('blood_bank_id', $team->modelKeys())))
+                ->update([
+                    'institution_name' => $bank->name,
+                    'institution_archived_at' => now(),
+                ]);
+
+            foreach ($team as $member) {
+                $member->tokens()->delete();
+                $member->organizationMembership()->delete();
+                DB::table('password_reset_tokens')->where('email', $member->email)->delete();
+                $member->forceDelete();
+            }
             $bank->forceDelete();
             DB::table('audit_logs')->insert([
                 'user_id' => $request->user()->id,

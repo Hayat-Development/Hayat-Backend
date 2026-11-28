@@ -12,6 +12,8 @@ class DonationRequest extends Model
 
     protected $fillable = [
         'blood_bank_id',
+        'institution_id',
+        'institution_name',
         'blood_type',
         'quantity',
         'urgency',
@@ -23,5 +25,10 @@ class DonationRequest extends Model
     public function bloodBank(): BelongsTo
     {
         return $this->belongsTo(User::class, 'blood_bank_id');
+    }
+
+    public function institution(): BelongsTo
+    {
+        return $this->belongsTo(BloodBank::class, 'institution_id');
     }
 }

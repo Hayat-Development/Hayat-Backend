@@ -42,8 +42,16 @@ class SuspensionManagementTest extends TestCase
 
         $this->deleteJson($deletePath)->assertOk();
         $this->assertDatabaseMissing('blood_banks', ['id' => $bank->id]);
-        $this->assertDatabaseHas('users', ['id' => $rep->id, 'blood_bank_id' => null]);
+        $this->assertDatabaseMissing('users', ['id' => $rep->id]);
         $this->assertDatabaseHas('audit_logs', ['user_id' => $admin->id, 'action' => 'DELETE_BLOOD_BANK']);
+
+        \Illuminate\Support\Facades\Notification::fake();
+        $registration = [
+            'name' => 'New donor', 'email' => $rep->email, 'phone' => $rep->phone,
+            'national_id' => $rep->national_id, 'city' => 'Gaza', 'area' => 'North',
+            'password' => 'Password1', 'password_confirmation' => 'Password1',
+        ];
+        $this->postJson('/api/v1/auth/register', $registration)->assertCreated();
     }
 
     public function test_representative_can_act_only_on_suspended_staff_in_their_own_bank(): void
@@ -102,16 +110,36 @@ class SuspensionManagementTest extends TestCase
         $this->assertNotSoftDeleted($user);
     }
 
-    public function test_a_bank_with_inventory_cannot_be_permanently_deleted(): void
+    public function test_bank_deletion_preserves_donation_history_and_removes_it_from_new_choices(): void
     {
         $admin = User::factory()->systemAdmin()->create();
         $bank = $this->bank('local');
+        $rep = User::factory()->create(['role' => UserRole::BloodBankRep, 'blood_bank_id' => $bank->id]);
+        $staff = User::factory()->create(['role' => UserRole::BankStaff, 'blood_bank_id' => $bank->id]);
+        $staff->delete();
+        $donation = DB::table('donation_requests')->insertGetId([
+            'blood_bank_id' => $rep->id, 'institution_id' => $bank->id, 'blood_type' => 'O+',
+            'quantity' => 2, 'status' => 'fulfilled',
+        ]);
+        DB::table('donation_responses')->insert([
+            'donation_request_id' => $donation, 'user_id' => $staff->id, 'status' => 'completed',
+        ]);
+        $this->getJson('/api/v1/lookups/blood-banks')->assertJsonPath('data.0.id', $bank->id);
         $bank->update(['status' => 'suspended']);
         DB::table('blood_inventories')->insert(['blood_bank_id' => $bank->id, 'blood_type' => 'O+', 'quantity' => 10]);
 
         $this->withToken($admin->createToken('admin')->plainTextToken)
-            ->deleteJson("/api/v1/banks/{$bank->id}/permanent")->assertConflict();
-        $this->assertDatabaseHas('blood_inventories', ['blood_bank_id' => $bank->id, 'quantity' => 10]);
+            ->deleteJson("/api/v1/banks/{$bank->id}/permanent")->assertOk();
+        $this->getJson('/api/v1/lookups/blood-banks')->assertJsonCount(0, 'data');
+        $this->assertDatabaseMissing('blood_inventories', ['blood_bank_id' => $bank->id]);
+        $this->assertDatabaseMissing('users', ['id' => $staff->id]);
+        $this->assertDatabaseHas('donation_requests', [
+            'id' => $donation, 'blood_bank_id' => null, 'institution_id' => null,
+            'institution_name' => $bank->name, 'status' => 'fulfilled',
+        ]);
+        $this->assertDatabaseHas('donation_responses', [
+            'donation_request_id' => $donation, 'user_id' => null, 'status' => 'completed',
+        ]);
     }
 
     private function bank(string $name): BloodBank

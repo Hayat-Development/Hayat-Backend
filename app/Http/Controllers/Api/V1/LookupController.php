@@ -3,10 +3,18 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\BloodBank;
 use Illuminate\Http\JsonResponse;
 
 class LookupController extends Controller
 {
+    public function bloodBanks(): JsonResponse
+    {
+        return response()->json([
+            'data' => BloodBank::where('status', 'active')->orderBy('name')->get(['id', 'name', 'region']),
+        ]);
+    }
+
     public function locations(): JsonResponse
     {
         $locations = collect(config('hayat_locations'))
