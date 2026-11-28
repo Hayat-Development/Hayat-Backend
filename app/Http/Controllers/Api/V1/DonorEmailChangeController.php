@@ -7,6 +7,7 @@ use App\Http\Resources\Api\V1\DonorProfileResource;
 use App\Models\DonorEmailChange;
 use App\Models\User;
 use App\Notifications\DonorEmailChangeNotification;
+use App\Services\VerificationCodeGenerator;
 use App\Support\Digits;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,8 @@ use Illuminate\Validation\ValidationException;
 
 class DonorEmailChangeController extends Controller
 {
+    public function __construct(private readonly VerificationCodeGenerator $codes) {}
+
     public function start(Request $request): JsonResponse
     {
         if (is_string($request->input('email'))) {
@@ -65,7 +68,7 @@ class DonorEmailChangeController extends Controller
             }
             $this->requireUnusedEmail($email);
 
-            $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+            $code = $this->codes->generate();
             $now = now()->toImmutable();
             $updated = $user->donorEmailChange()->updateOrCreate([], [
                 'pending_email' => $email,

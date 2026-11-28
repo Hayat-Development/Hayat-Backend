@@ -11,12 +11,14 @@ use Illuminate\Validation\ValidationException;
 
 class EmailVerificationService
 {
+    public function __construct(private readonly VerificationCodeGenerator $codes) {}
+
     /** @return array{challenge: EmailVerificationCode, code: string} */
     public function issue(User $user): array
     {
         $user->emailVerificationCodes()->whereNull('consumed_at')->delete();
 
-        $code = $this->generateCode();
+        $code = $this->codes->generate();
         $now = now();
 
         $challenge = $user->emailVerificationCodes()->create([
@@ -50,7 +52,7 @@ class EmailVerificationService
                 ]);
             }
 
-            $code = $this->generateCode();
+            $code = $this->codes->generate();
             $now = now();
 
             $challenge->update([
@@ -147,19 +149,5 @@ class EmailVerificationService
         abort_if($user->status === UserStatus::Suspended, 403, 'هذا الحساب موقوف.');
 
         return $user;
-    }
-
-    private function generateCode(): string
-    {
-        $fixedCode = config('hayat.email_verification.fixed_code');
-
-        if (is_string($fixedCode) && preg_match('/^\d{6}$/', $fixedCode) === 1) {
-            return $fixedCode;
-        }
-
-        $length = (int) config('hayat.email_verification.code_length', 6);
-        $maximum = (10 ** $length) - 1;
-
-        return str_pad((string) random_int(0, $maximum), $length, '0', STR_PAD_LEFT);
     }
 }

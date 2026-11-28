@@ -19,6 +19,7 @@ class DonorEmailChangeTest extends TestCase
 
     public function test_verified_change_switches_login_email_and_invalidates_an_older_profile_version(): void
     {
+        config()->set('hayat.email_verification.fixed_code', '111111');
         Notification::fake();
         $donor = User::factory()->create();
         DonorProfile::factory()->for($donor)->create();
@@ -34,6 +35,7 @@ class DonorEmailChangeTest extends TestCase
             fn ($notification, $channels, $recipient) => $recipient->routeNotificationFor('mail') === $oldEmail
                 && $notification->code === null);
         $code = $this->sentCode();
+        $this->assertSame('111111', $code);
 
         $this->postJson(self::EMAIL.'/verify', ['code' => $code])->assertOk()
             ->assertJsonPath('data.email', $newEmail)->assertJsonPath('data.pending_email', null)

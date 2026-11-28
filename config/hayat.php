@@ -10,7 +10,6 @@ return [
     'identity_hash_key' => env('HAYAT_IDENTITY_HASH_KEY', env('APP_KEY')),
 
     'email_verification' => [
-        'code_length' => 6,
         'fixed_code' => env('HAYAT_FIXED_VERIFICATION_CODE'),
         'expires_minutes' => 10,
         'max_attempts' => 5,
