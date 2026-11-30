@@ -11,6 +11,9 @@ class BloodRequest extends Model
 
     protected $fillable = [
         'bank_id',
+        'bank_name',
+        'bank_city',
+        'bank_area',
         'blood_type',
         'units',
         'priority',
@@ -19,6 +22,11 @@ class BloodRequest extends Model
         'cancel_reason',
         'cancelled_at',
     ];
+
+    protected function casts(): array
+    {
+        return ['cancelled_at' => 'datetime'];
+    }
 
     // علاقة الطلب بنك الدم (كل طلب يتبع لبنك دم واحد)
     public function bank()

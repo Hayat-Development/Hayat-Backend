@@ -52,7 +52,7 @@ class DonorProfileTest extends TestCase
         // November 22 in Gaza while the UTC date is still November 21.
         $this->travelTo(CarbonImmutable::parse('2026-11-21 22:30:00', 'UTC'));
         $donor = User::factory()->create();
-        DonorProfile::factory()->for($donor)->create(['city' => 'Legacy location']);
+        $profile = DonorProfile::factory()->for($donor)->create(['city' => 'Legacy location']);
         $other = User::factory()->create(['phone' => '0591212121']);
         Sanctum::actingAs($donor);
 
@@ -68,9 +68,10 @@ class DonorProfileTest extends TestCase
         $this->patchJson(self::PROFILE, [
             'profile_version' => 1, 'last_donation_date' => '2016-11-21',
         ])->assertUnprocessable()->assertJsonValidationErrors('last_donation_date');
+        $profile->forceFill(['last_donation_date' => '2026-11-22', 'donation_history_verified_at' => now()])->save();
         $this->patchJson(self::PROFILE, [
             'profile_version' => 1, 'city' => 'غزة', 'area' => 'النصر',
-            'phone' => '٠٥٩٧٦٥٤٣٢١', 'last_donation_date' => '2026-11-22', 'blood_type' => 'A+',
+            'phone' => '٠٥٩٧٦٥٤٣٢١', 'blood_type' => 'A+',
         ])->assertOk()->assertJsonPath('data.phone', '0597654321')
             ->assertJsonPath('data.location_supported', true)
             ->assertJsonPath('data.blood_type_source', 'self_reported')
@@ -80,8 +81,8 @@ class DonorProfileTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2027-02-20', 'Asia/Gaza'));
         $this->getJson(self::PROFILE)->assertJsonPath('data.waiting.remaining_days', 0)
             ->assertJsonPath('data.waiting.is_blocked', false);
-        $this->patchJson(self::PROFILE, ['profile_version' => 2, 'last_donation_date' => null, 'blood_type' => null])
-            ->assertOk()->assertJsonPath('data.waiting.next_allowed_date', null)
+        $this->patchJson(self::PROFILE, ['profile_version' => 2, 'blood_type' => null])
+            ->assertOk()->assertJsonPath('data.last_donation_date', '2026-11-22')
             ->assertJsonPath('data.blood_type_source', 'unknown');
     }
 

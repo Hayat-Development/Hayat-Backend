@@ -42,7 +42,6 @@ class AuthController extends Controller
                     'blood_type' => $data['blood_type'] ?? null,
                     'blood_type_status' => isset($data['blood_type']) ? BloodTypeStatus::SelfReported : BloodTypeStatus::Unknown,
                     'city' => $data['city'], 'area' => $data['area'],
-                    'last_donation_date' => $data['last_donation_date'] ?? null,
                 ]);
                 return ['user' => $user, ...$this->verification->issue($user)];
             });

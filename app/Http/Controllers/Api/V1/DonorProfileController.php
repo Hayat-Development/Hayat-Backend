@@ -7,8 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\DonorProfileResource;
 use App\Models\User;
 use App\Support\Digits;
-use App\Support\DonationWaitingPeriod;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,7 +34,6 @@ class DonorProfileController extends Controller
             $request->merge(['phone' => Digits::normalize($request->input('phone'))]);
         }
 
-        $today = CarbonImmutable::today(DonationWaitingPeriod::TIMEZONE);
         $data = $request->validate([
             'profile_version' => ['required', 'integer', 'min:1'],
             'name' => ['sometimes', 'required', 'string', 'min:2', 'max:100'],
@@ -45,8 +42,7 @@ class DonorProfileController extends Controller
             'city' => ['sometimes', 'required', 'string', 'max:100', Rule::in(array_keys(config('hayat_locations')))],
             'area' => ['sometimes', 'required', 'string', 'max:100'],
             'blood_type' => ['sometimes', 'nullable', Rule::in(['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'])],
-            'last_donation_date' => ['sometimes', 'nullable', 'date_format:Y-m-d',
-                'before_or_equal:'.$today->toDateString(), 'after_or_equal:'.$today->subYearsNoOverflow(10)->toDateString()],
+            'last_donation_date' => ['missing'],
             'email' => ['missing'],
             'blood_type_source' => ['missing'],
             'blood_type_status' => ['missing'],
@@ -54,7 +50,7 @@ class DonorProfileController extends Controller
             'blood_type_verified_by_blood_bank_id' => ['missing'],
             'blood_type_verified_by_user_id' => ['missing'],
             'blood_type_verified_at' => ['missing'],
-        ]);
+        ], ['last_donation_date.missing' => 'يُسجّل موظف المؤسسة تاريخ آخر تبرع.']);
 
         try {
             return $this->save($request, $data);
@@ -115,15 +111,15 @@ class DonorProfileController extends Controller
 
             $user->fill(Arr::only($data, ['name', 'phone']));
             $profile->fill(Arr::except($data, ['profile_version', 'name', 'phone']));
-            $audited = array_intersect(array_keys($profile->getDirty()), ['blood_type', 'last_donation_date']);
+            $audited = $profile->isDirty('blood_type');
 
             if ($user->isDirty() || $profile->isDirty()) {
                 $user->save();
                 $profile->profile_version++;
                 $profile->save();
             }
-            if ($audited !== []) {
-                $this->audit($user, 'DONOR_PROFILE_UPDATED', implode(', ', $audited));
+            if ($audited) {
+                $this->audit($user, 'DONOR_PROFILE_UPDATED', 'blood_type');
             }
 
             $profile->load('bloodTypeVerifiedByBank:id,name');

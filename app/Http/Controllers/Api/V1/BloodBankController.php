@@ -40,7 +40,8 @@ class BloodBankController extends Controller
         ]);
         $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:120'],
-            'region' => ['required', 'string', 'max:120'],
+            'region' => ['required_without:city', 'nullable', 'string', 'max:120'],
+            ...$this->locationRules($request, false),
             'address' => ['nullable', 'string', 'max:500'],
             'representative.name' => ['required', 'string', 'max:255'],
             'representative.email' => ['required', 'email', 'max:255', 'unique:users,email', 'unique:blood_banks,email'],
@@ -54,7 +55,9 @@ class BloodBankController extends Controller
                 'name' => $data['name'],
                 'email' => $data['representative']['email'],
                 'phone' => $data['representative']['phone'],
-                'region' => $data['region'], 'address' => $data['address'] ?? null, 'status' => 'active',
+                'city' => $data['city'] ?? null, 'area' => $data['area'] ?? null,
+                'region' => isset($data['city']) ? $data['city'].'، '.$data['area'] : $data['region'],
+                'address' => $data['address'] ?? null, 'status' => 'active',
             ]);
             $rep = User::create([
                 'name' => $data['representative']['name'], 'email' => $data['representative']['email'],
@@ -75,6 +78,26 @@ class BloodBankController extends Controller
         return response()->json(['message' => 'تم إنشاء بنك الدم والممثل الرسمي بنجاح.', 'data' => [
             'bank' => $result['bank'], 'representative' => $result['rep'],
         ]], 201);
+    }
+
+    public function updateLocation(Request $request, int $bankId): JsonResponse
+    {
+        $this->requireAdmin($request);
+        $data = $request->validate($this->locationRules($request, true));
+        $bank = BloodBank::query()->findOrFail($bankId);
+        $bank->update([...$data, 'region' => $data['city'].'، '.$data['area']]);
+
+        return response()->json(['data' => $bank]);
+    }
+
+    private function locationRules(Request $request, bool $required): array
+    {
+        $areas = config('hayat_locations');
+
+        return [
+            'city' => [$required ? 'required' : 'required_with:area', 'string', Rule::in(array_keys($areas))],
+            'area' => [$required ? 'required' : 'required_with:city', 'string', Rule::in($areas[$request->string('city')->toString()] ?? [])],
+        ];
     }
 
     public function updateStatus(Request $request, int $bankId): JsonResponse
@@ -137,6 +160,9 @@ class BloodBankController extends Controller
                 DB::table('password_reset_tokens')->where('email', $member->email)->delete();
                 $member->forceDelete();
             }
+            DB::table('blood_requests')->where('bank_id', $bankId)->whereNull('bank_name')->update([
+                'bank_name' => $bank->name, 'bank_city' => $bank->city, 'bank_area' => $bank->area,
+            ]);
             $bank->forceDelete();
             DB::table('audit_logs')->insert([
                 'user_id' => $request->user()->id,

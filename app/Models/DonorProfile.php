@@ -28,6 +28,7 @@ class DonorProfile extends Model
         return [
             'blood_type_status' => BloodTypeStatus::class,
             'last_donation_date' => 'date:Y-m-d',
+            'donation_history_verified_at' => 'datetime',
             'is_available' => 'boolean',
             'visible_to_banks' => 'boolean',
             'notify_enabled' => 'boolean',

@@ -48,7 +48,6 @@ class RegisterRequest extends FormRequest
             'blood_type' => ['nullable', Rule::in(['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'])],
             'city' => ['required', 'string', 'max:100'],
             'area' => ['required', 'string', 'max:100'],
-            'last_donation_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
         ];
     }
 
@@ -61,7 +60,6 @@ class RegisterRequest extends FormRequest
             'email.email' => 'أدخل بريدًا إلكترونيًا حقيقيًا بصيغة صحيحة ونطاق صالح.',
             'national_id.regex' => 'يجب أن يتكون رقم الهوية من 9 أرقام.',
             'password.confirmed' => 'كلمتا المرور غير متطابقتين.',
-            'last_donation_date.before_or_equal' => 'لا يمكن أن يكون تاريخ آخر تبرع في المستقبل.',
         ];
     }
 }

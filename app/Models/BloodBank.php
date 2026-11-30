@@ -11,7 +11,7 @@ class BloodBank extends Model
 {
     use FiltersSuspendedRecords, SoftDeletes;
 
-    protected $fillable = ['name', 'email', 'phone', 'region', 'address', 'status', 'suspension_reason'];
+    protected $fillable = ['name', 'email', 'phone', 'region', 'city', 'area', 'address', 'status', 'suspension_reason'];
 
     public function users(): HasMany
     {

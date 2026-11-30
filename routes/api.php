@@ -10,6 +10,8 @@ use App\Http\Controllers\Api\V1\LookupController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Middleware\EnsureDonorAccount;
+use App\Http\Middleware\EnsureSprintFourBank;
+use App\Http\Controllers\Api\V1\BankDonorHistoryController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\BloodRequestController;
 
@@ -41,6 +43,7 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/banks', [BloodBankController::class, 'index']);
         Route::post('/banks', [BloodBankController::class, 'store']);
+        Route::patch('/banks/{bankId}/location', [BloodBankController::class, 'updateLocation'])->whereNumber('bankId');
         Route::patch('/banks/{bankId}/status', [BloodBankController::class, 'updateStatus'])->whereNumber('bankId');
         Route::delete('/banks/{bankId}/permanent', [BloodBankController::class, 'destroyPermanently'])->whereNumber('bankId');
         Route::get('/admin/users', [AdminUserController::class, 'index']);
@@ -52,16 +55,14 @@ Route::prefix('v1')->group(function (): void {
         Route::delete('/org/staff/{staffId}/permanent', [StaffController::class, 'destroyPermanently'])->whereNumber('staffId');
     });
 });
-// مسارات طلبات الدم المحمية بـ Sanctum
-Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
-    // عرض قائمة طلبات الدم الخاصة بالمؤسسة
-    Route::get('/bank/requests', [BloodRequestController::class, 'index']);
-    
-    // إنشاء طلب دم جديد
-    Route::post('/bank/requests', [BloodRequestController::class, 'store']);
-    Route::get('/bank/requests/{id}', [BloodRequestController::class, 'show']);
-    Route::patch('/bank/requests/{id}', [BloodRequestController::class, 'update']);
-    Route::post('/bank/requests/{id}/cancel', [BloodRequestController::class, 'cancel']);
-    // عرض المتبرعين المرشحين لطلب معين (الخطوة الأخيرة)
-    Route::get('/bank/requests/{id}/candidates', [BloodRequestController::class, 'candidates']);
-});
+Route::middleware(['auth:sanctum', EnsureSprintFourBank::class, 'throttle:api'])
+    ->prefix('v1/bank')->group(function (): void {
+        Route::get('/requests', [BloodRequestController::class, 'index']);
+        Route::post('/requests', [BloodRequestController::class, 'store']);
+        Route::get('/requests/{id}', [BloodRequestController::class, 'show'])->whereNumber('id');
+        Route::patch('/requests/{id}', [BloodRequestController::class, 'update'])->whereNumber('id');
+        Route::post('/requests/{id}/cancel', [BloodRequestController::class, 'cancel'])->whereNumber('id');
+        Route::get('/requests/{id}/candidates', [BloodRequestController::class, 'candidates'])->whereNumber('id');
+        Route::get('/donors', [BankDonorHistoryController::class, 'lookup']);
+        Route::patch('/donors/{id}/donation-history', [BankDonorHistoryController::class, 'update'])->whereNumber('id');
+    });

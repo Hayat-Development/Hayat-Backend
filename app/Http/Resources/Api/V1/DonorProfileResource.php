@@ -15,6 +15,8 @@ class DonorProfileResource extends JsonResource
         $bank = $profile->bloodTypeVerifiedByBank;
         $change = $this->donorEmailChange;
         $lastDonationDate = $profile->last_donation_date?->toDateString();
+        $historyVerified = $profile->donation_history_verified_at !== null;
+        $waiting = DonationWaitingPeriod::forDate($lastDonationDate);
         $areas = config('hayat_locations');
 
         return [
@@ -35,10 +37,12 @@ class DonorProfileResource extends JsonResource
             'area' => $profile->area,
             'location_supported' => in_array($profile->area, $areas[$profile->city] ?? [], true),
             'last_donation_date' => $lastDonationDate,
+            'donation_history_status' => ! $historyVerified ? 'unverified' : ($lastDonationDate ? 'recorded' : 'never_donated'),
+            'eligible_for_coordination' => $historyVerified && ! $waiting['is_blocked'] && $profile->is_available && $profile->visible_to_banks,
             'is_available' => $profile->is_available,
             'visible_to_banks' => $profile->visible_to_banks,
             'notify_enabled' => $profile->notify_enabled,
-            'waiting' => DonationWaitingPeriod::forDate($lastDonationDate),
+            'waiting' => $waiting,
             'profile_version' => $profile->profile_version,
         ];
     }
