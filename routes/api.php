@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Middleware\EnsureDonorAccount;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\BloodRequestController;
 
 Route::prefix('v1')->group(function (): void {
     Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:register');
@@ -50,4 +51,17 @@ Route::prefix('v1')->group(function (): void {
         Route::patch('/org/staff/{staffId}/status', [StaffController::class, 'updateStatus'])->whereNumber('staffId');
         Route::delete('/org/staff/{staffId}/permanent', [StaffController::class, 'destroyPermanently'])->whereNumber('staffId');
     });
+});
+// مسارات طلبات الدم المحمية بـ Sanctum
+Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
+    // عرض قائمة طلبات الدم الخاصة بالمؤسسة
+    Route::get('/bank/requests', [BloodRequestController::class, 'index']);
+    
+    // إنشاء طلب دم جديد
+    Route::post('/bank/requests', [BloodRequestController::class, 'store']);
+    Route::get('/bank/requests/{id}', [BloodRequestController::class, 'show']);
+    Route::patch('/bank/requests/{id}', [BloodRequestController::class, 'update']);
+    Route::post('/bank/requests/{id}/cancel', [BloodRequestController::class, 'cancel']);
+    // عرض المتبرعين المرشحين لطلب معين (الخطوة الأخيرة)
+    Route::get('/bank/requests/{id}/candidates', [BloodRequestController::class, 'candidates']);
 });
