@@ -2,16 +2,23 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class LookupController extends Controller
 {
-    public function bloodBanks(): JsonResponse
+    public function bloodBanks(Request $request): JsonResponse
     {
+        $user = $request->user('sanctum');
+        $banks = BloodBank::where('status', 'active');
+        if ($user?->role === UserRole::Donor) {
+            $banks->where('city', $user->donorProfile?->city)->whereNotNull('city');
+        }
         return response()->json([
-            'data' => BloodBank::where('status', 'active')->orderBy('name')->get(['id', 'name', 'region']),
+            'data' => $banks->orderBy('name')->get(['id', 'name', 'region', 'city', 'area']),
         ]);
     }
 

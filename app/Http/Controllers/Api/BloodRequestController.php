@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\BloodTypeStatus;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
@@ -155,11 +156,14 @@ class BloodRequestController extends Controller
         ]);
         $cutoff = CarbonImmutable::today(DonationWaitingPeriod::TIMEZONE)->subDays(DonationWaitingPeriod::DAYS)->toDateString();
         $types = self::COMPATIBLE[$row->blood_type];
+        $city = $request->user()->bloodBank()->value('city');
         $query = User::query()->with('donorProfile')
             ->where('role', UserRole::Donor->value)->where('status', UserStatus::Active->value)
             ->whereNotNull('email_verified_at')
-            ->whereHas('donorProfile', function ($profile) use ($data, $cutoff, $types): void {
+            ->whereHas('donorProfile', function ($profile) use ($data, $cutoff, $types, $city): void {
                 $profile->where('is_available', true)->where('visible_to_banks', true)
+                    ->where('city', $city)->whereNotNull('city')
+                    ->where('blood_type_status', BloodTypeStatus::Verified->value)
                     ->whereNotNull('donation_history_verified_at')
                     ->whereIn('blood_type', $types)
                     ->where(fn ($date) => $date->whereNull('last_donation_date')->orWhere('last_donation_date', '<=', $cutoff));

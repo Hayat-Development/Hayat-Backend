@@ -38,7 +38,8 @@ class DonorProfileResource extends JsonResource
             'location_supported' => in_array($profile->area, $areas[$profile->city] ?? [], true),
             'last_donation_date' => $lastDonationDate,
             'donation_history_status' => ! $historyVerified ? 'unverified' : ($lastDonationDate ? 'recorded' : 'never_donated'),
-            'eligible_for_coordination' => $historyVerified && ! $waiting['is_blocked'] && $profile->is_available && $profile->visible_to_banks,
+            'eligible_for_coordination' => $historyVerified && $profile->blood_type_status === BloodTypeStatus::Verified
+                && ! $waiting['is_blocked'] && $profile->is_available && $profile->visible_to_banks,
             'is_available' => $profile->is_available,
             'visible_to_banks' => $profile->visible_to_banks,
             'notify_enabled' => $profile->notify_enabled,

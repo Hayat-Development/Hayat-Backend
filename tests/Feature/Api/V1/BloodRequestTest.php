@@ -70,9 +70,19 @@ class BloodRequestTest extends TestCase
         foreach ([$donor, $never, $unknown] as $user) {
             DonorProfile::factory()->for($user)->create(['blood_type' => 'O-', 'is_available' => true, 'visible_to_banks' => true]);
         }
+        $otherBank = $this->bank('other-city');
+        $otherBank->update(['city' => 'دير البلح', 'area' => 'البلد']);
+        $otherDonor = User::factory()->create();
+        DonorProfile::factory()->for($otherDonor)->create(['city' => 'دير البلح', 'blood_type' => 'O-', 'visible_to_banks' => true]);
+        Sanctum::actingAs($donor);
+        $this->getJson('/api/v1/lookups/blood-banks')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $bank->id);
         Sanctum::actingAs($staff);
         $url = '/api/v1/bank/donors/'.$donor->id.'/donation-history';
         $this->getJson('/api/v1/bank/donors?phone='.$donor->phone)->assertOk()->assertJsonPath('data.history_status', 'unverified');
+        $this->getJson('/api/v1/bank/donors?pending=1')->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0.id', $unknown->id)->assertJsonMissing(['id' => $otherDonor->id]);
+        $this->patchJson('/api/v1/bank/donors/'.$otherDonor->id.'/donation-history', ['history_status' => 'never_donated'])->assertNotFound();
+        $this->patchJson($url, ['blood_type' => 'O-'])->assertForbidden();
         $donor->update(['name' => 'Searchable donor']);
         $donor->donorProfile()->update(['area' => 'النصر']);
         $unknown->donorProfile()->update(['visible_to_banks' => false, 'area' => 'النصر']);
@@ -88,6 +98,16 @@ class BloodRequestTest extends TestCase
         $this->patchJson('/api/v1/bank/donors/'.$never->id.'/donation-history', ['history_status' => 'never_donated'])->assertOk();
         $id = $this->postJson(self::PATH, ['blood_type' => 'A+', 'units' => 1, 'priority' => 'normal'])->assertCreated()->json('data.id');
         $candidates = self::PATH.'/'.$id.'/candidates';
+        $this->getJson($candidates)->assertJsonCount(0, 'data');
+        Sanctum::actingAs($this->member($bank, UserRole::BloodBankRep));
+        $this->patchJson($url, ['blood_type' => 'O-'])->assertOk()
+            ->assertJsonPath('data.blood_type_verified', true)->assertJsonPath('data.last_donation_date', '2026-09-02');
+        $this->patchJson('/api/v1/bank/donors/'.$unknown->id.'/donation-history', ['blood_type' => 'O-'])->assertOk()
+            ->assertJsonPath('data.history_status', 'unverified');
+        $this->getJson('/api/v1/bank/donors?pending=1')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $never->id);
+        $this->patchJson('/api/v1/bank/donors/'.$never->id.'/donation-history', ['blood_type' => 'O-'])->assertOk();
+        $this->getJson('/api/v1/bank/donors?pending=1')->assertJsonCount(0, 'data');
+        Sanctum::actingAs($staff);
         $this->getJson($candidates)->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $never->id);
         $this->travel(1)->day();
         $this->getJson($candidates)->assertJsonCount(2, 'data')->assertJsonFragment(['id' => $donor->id]);
