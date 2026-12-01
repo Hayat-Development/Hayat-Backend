@@ -34,6 +34,7 @@ class RegisterRequest extends FormRequest
     public function rules(): array
     {
         $email = Rule::email()->rfcCompliant();
+        $locations = config('hayat_locations');
 
         if (config('hayat.registration.require_email_dns')) {
             $email->validateMxRecord();
@@ -46,14 +47,18 @@ class RegisterRequest extends FormRequest
             'national_id' => ['required', 'regex:/^\d{9}$/', app(UniqueNationalId::class)],
             'password' => ['required', 'confirmed', Password::min(8)->letters()->mixedCase()->numbers()],
             'blood_type' => ['nullable', Rule::in(['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'])],
-            'city' => ['required', 'string', 'max:100'],
-            'area' => ['required', 'string', 'max:100'],
+            'city' => ['required', 'string', 'max:100', Rule::in(array_keys($locations))],
+            'area' => ['required', 'string', 'max:100', Rule::in($locations[$this->input('city')] ?? [])],
         ];
     }
 
     public function messages(): array
     {
         return [
+            'city.required' => 'اختر مدينتك من القائمة.',
+            'city.in' => 'اختر مدينتك من القائمة.',
+            'area.required' => 'اختر منطقتك من القائمة.',
+            'area.in' => 'اختر منطقة تابعة للمدينة المحددة.',
             'phone.regex' => 'يجب أن يتكون رقم الجوال من 10 أرقام ويبدأ بـ 059.',
             'phone.unique' => 'رقم الجوال مستخدم مسبقًا.',
             'email.unique' => 'البريد الإلكتروني مستخدم مسبقًا.',

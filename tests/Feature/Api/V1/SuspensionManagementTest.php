@@ -48,7 +48,7 @@ class SuspensionManagementTest extends TestCase
         \Illuminate\Support\Facades\Notification::fake();
         $registration = [
             'name' => 'New donor', 'email' => $rep->email, 'phone' => $rep->phone,
-            'national_id' => $rep->national_id, 'city' => 'Gaza', 'area' => 'North',
+            'national_id' => $rep->national_id, 'city' => 'غزة', 'area' => 'الرمال',
             'password' => 'Password1', 'password_confirmation' => 'Password1',
         ];
         $this->postJson('/api/v1/auth/register', $registration)->assertCreated();

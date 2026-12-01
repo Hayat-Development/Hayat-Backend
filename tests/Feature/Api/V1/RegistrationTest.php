@@ -103,6 +103,13 @@ class RegistrationTest extends TestCase
             ->assertJsonValidationErrors(['email', 'phone', 'national_id']);
     }
 
+    public function test_registration_rejects_an_area_from_another_city(): void
+    {
+        $this->postJson('/api/v1/auth/register', [
+            'city' => 'غزة', 'area' => 'جباليا',
+        ])->assertUnprocessable()->assertJsonValidationErrors('area')->assertJsonMissingValidationErrors('city');
+    }
+
     public function test_registration_rejects_an_email_domain_without_dns_records_when_enabled(): void
     {
         config()->set('hayat.registration.require_email_dns', true);
