@@ -73,6 +73,15 @@ class BloodRequestTest extends TestCase
         Sanctum::actingAs($staff);
         $url = '/api/v1/bank/donors/'.$donor->id.'/donation-history';
         $this->getJson('/api/v1/bank/donors?phone='.$donor->phone)->assertOk()->assertJsonPath('data.history_status', 'unverified');
+        $donor->update(['name' => 'Searchable donor']);
+        $donor->donorProfile()->update(['area' => 'النصر']);
+        $unknown->donorProfile()->update(['visible_to_banks' => false, 'area' => 'النصر']);
+        foreach (['name' => 'Searchable', 'blood_type' => 'O-', 'phone' => $donor->phone, 'area' => 'النصر', 'all' => 'Searchable'] as $field => $term) {
+            $this->getJson('/api/v1/bank/donors?'.http_build_query(['q' => $term, 'field' => $field]))->assertOk()
+                ->assertJsonFragment(['id' => $donor->id])->assertJsonMissing(['id' => $unknown->id]);
+        }
+        $this->getJson('/api/v1/bank/donors?field=name&q=O-')->assertJsonCount(0, 'data');
+        $unknown->donorProfile()->update(['visible_to_banks' => true]);
         $this->patchJson($url, ['history_status' => 'recorded', 'last_donation_date' => '2026-12-01'])->assertUnprocessable();
         $this->patchJson($url, ['history_status' => 'recorded', 'last_donation_date' => '2026-09-02'])
             ->assertOk()->assertJsonPath('data.waiting.remaining_days', 1);
