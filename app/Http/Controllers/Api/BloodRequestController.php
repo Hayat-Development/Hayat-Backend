@@ -2,16 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\BloodTypeStatus;
-use App\Enums\UserRole;
-use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
 use App\Models\BloodRequest;
 use App\Models\User;
+use App\Services\BloodRequestCoordination;
 use App\Support\Digits;
 use App\Support\DonationWaitingPeriod;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,17 +18,7 @@ use Illuminate\Validation\Rule;
 
 class BloodRequestController extends Controller
 {
-    // Preliminary red-cell matching rules from the Sprint 4 specification.
-    private const COMPATIBLE = [
-        'O-' => ['O-'],
-        'O+' => ['O+', 'O-'],
-        'A-' => ['A-', 'O-'],
-        'A+' => ['A+', 'A-', 'O+', 'O-'],
-        'B-' => ['B-', 'O-'],
-        'B+' => ['B+', 'B-', 'O+', 'O-'],
-        'AB-' => ['AB-', 'A-', 'B-', 'O-'],
-        'AB+' => ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'],
-    ];
+    public function __construct(private BloodRequestCoordination $coordination) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -74,6 +61,7 @@ class BloodRequestController extends Controller
                 'bank_name' => $bank->name, 'bank_city' => $bank->city, 'bank_area' => $bank->area,
             ]);
             $row->setRelation('bank', $bank);
+            $this->coordination->notifyMatches($row);
 
             return response()->json(['data' => $this->format($row)], 201);
         });
@@ -116,6 +104,9 @@ class BloodRequestController extends Controller
             ]);
             $reason = $data['reason'];
             unset($data['reason']);
+            if (isset($data['blood_type']) && $data['blood_type'] !== $row->blood_type && $row->accepted_count > 0) {
+                return $this->error('ACTIVE_RESPONSES', 'لا يمكن تغيير الفصيلة أثناء وجود تنسيق جارٍ.', 409);
+            }
             $row->fill($cancel ? [
                 'status' => 'cancelled', 'cancel_reason' => $reason, 'cancelled_at' => now(),
             ] : $data);
@@ -135,6 +126,12 @@ class BloodRequestController extends Controller
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             $row->setRelation('bank', $bank);
+            if ($cancel) {
+                $this->coordination->release($row, 'request_cancelled');
+                $row->accepted_count = 0;
+            } elseif (array_key_exists('blood_type', $after)) {
+                $this->coordination->notifyMatches($row);
+            }
 
             return response()->json(['data' => $this->format($row)]);
         });
@@ -142,7 +139,7 @@ class BloodRequestController extends Controller
 
     public function candidates(Request $request, int $id): JsonResponse
     {
-        $row = $this->requests($request)->find($id);
+        $row = $this->requests($request)->with('bank')->find($id);
         if (! $row) {
             return $this->notFound();
         }
@@ -151,33 +148,15 @@ class BloodRequestController extends Controller
         }
         $data = $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
-            'blood_type' => ['sometimes', Rule::in(array_keys(self::COMPATIBLE))],
+            'blood_type' => ['sometimes', Rule::in(array_keys(BloodRequestCoordination::COMPATIBLE))],
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
-        $cutoff = CarbonImmutable::today(DonationWaitingPeriod::TIMEZONE)->subDays(DonationWaitingPeriod::DAYS)->toDateString();
-        $types = self::COMPATIBLE[$row->blood_type];
-        $city = $request->user()->bloodBank()->value('city');
-        $query = User::query()->with('donorProfile')
-            ->where('role', UserRole::Donor->value)->where('status', UserStatus::Active->value)
-            ->whereNotNull('email_verified_at')
-            ->whereHas('donorProfile', function ($profile) use ($data, $cutoff, $types, $city): void {
-                $profile->where('is_available', true)->where('visible_to_banks', true)
-                    ->where('city', $city)->whereNotNull('city')
-                    ->where('blood_type_status', BloodTypeStatus::Verified->value)
-                    ->whereNotNull('donation_history_verified_at')
-                    ->whereIn('blood_type', $types)
-                    ->where(fn ($date) => $date->whereNull('last_donation_date')->orWhere('last_donation_date', '<=', $cutoff));
-                if (isset($data['blood_type'])) {
-                    $profile->where('blood_type', $data['blood_type']);
-                }
-            })
-            ->whereNotExists(function ($commitments): void {
-                $commitments->selectRaw('1')->from('donation_responses')
-                    ->join('donation_requests', 'donation_requests.id', '=', 'donation_responses.donation_request_id')
-                    ->whereColumn('donation_responses.user_id', 'users.id')
-                    ->where('donation_responses.status', 'accepted')
-                    ->where('donation_requests.status', 'pending')->whereNull('donation_requests.institution_archived_at');
-            });
+        $query = $this->coordination->candidates($row)->with('donorProfile')->select('users.*')
+            ->addSelect(['invitation_id' => DB::table('blood_request_notices')->select('id')
+                ->whereColumn('donor_id', 'users.id')->where('request_id', $id)->where('type', 'donation_invitation')->limit(1)]);
+        if (isset($data['blood_type'])) {
+            $query->whereHas('donorProfile', fn ($profile) => $profile->where('blood_type', $data['blood_type']));
+        }
         if (isset($data['q'])) {
             $term = '%'.Digits::normalize($data['q']).'%';
             $query->where(fn ($match) => $match->where('name', 'like', $term)
@@ -189,6 +168,7 @@ class BloodRequestController extends Controller
             'blood_type' => $donor->donorProfile->blood_type,
             'city' => $donor->donorProfile->city, 'area' => $donor->donorProfile->area,
             'coordination_status' => 'available',
+            'can_invite' => $donor->invitation_id === null,
         ]);
 
         return $this->page($page, $rows);
@@ -196,7 +176,9 @@ class BloodRequestController extends Controller
 
     private function requests(Request $request): Builder
     {
-        return BloodRequest::query()->where('bank_id', $request->user()->blood_bank_id);
+        return BloodRequest::query()->where('bank_id', $request->user()->blood_bank_id)
+            ->select('blood_requests.*')->addSelect(['accepted_count' => DB::table('blood_request_responses')->selectRaw('count(*)')
+                ->whereColumn('request_id', 'blood_requests.id')->whereNotNull('active_donor_id')]);
     }
 
     private function fieldRules(bool $required = false): array
@@ -204,14 +186,14 @@ class BloodRequestController extends Controller
         $presence = $required ? 'required' : 'sometimes';
 
         return [
-            'blood_type' => [$presence, Rule::in(array_keys(self::COMPATIBLE))],
+            'blood_type' => [$presence, Rule::in(array_keys(BloodRequestCoordination::COMPATIBLE))],
             'units' => [$presence, 'integer', 'between:1,100'],
             'priority' => [$presence, Rule::in(['normal', 'high', 'critical'])],
             'notes' => ['sometimes', 'nullable', 'string', 'max:400'],
         ];
     }
 
-    private function format(BloodRequest $row): array
+    public function format(BloodRequest $row): array
     {
         $bank = $row->bank;
         $active = $row->status === 'active';
@@ -222,6 +204,7 @@ class BloodRequestController extends Controller
             'published_at' => $row->created_at->copy()->setTimezone(DonationWaitingPeriod::TIMEZONE)->toDateString(),
             'cancel_reason' => $row->cancel_reason, 'cancelled_at' => $row->cancelled_at?->toISOString(),
             'confirmed_donations' => 0,
+            'accepted_count' => (int) $row->accepted_count,
             'bank' => [
                 'id' => $row->bank_id, 'name' => $bank?->name ?? $row->bank_name,
                 'city' => $bank?->city ?? $row->bank_city, 'area' => $bank?->area ?? $row->bank_area,
@@ -230,7 +213,7 @@ class BloodRequestController extends Controller
         ];
     }
 
-    private function page(LengthAwarePaginator $page, iterable $data): JsonResponse
+    public function page(LengthAwarePaginator $page, iterable $data): JsonResponse
     {
         return response()->json(['data' => $data, 'meta' => [
             'page' => $page->currentPage(), 'per_page' => $page->perPage(),

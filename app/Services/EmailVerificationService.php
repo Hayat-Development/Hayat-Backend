@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\EmailVerificationCode;
 use App\Models\User;
@@ -11,7 +12,10 @@ use Illuminate\Validation\ValidationException;
 
 class EmailVerificationService
 {
-    public function __construct(private readonly VerificationCodeGenerator $codes) {}
+    public function __construct(
+        private readonly VerificationCodeGenerator $codes,
+        private readonly BloodRequestCoordination $coordination,
+    ) {}
 
     /** @return array{challenge: EmailVerificationCode, code: string} */
     public function issue(User $user): array
@@ -99,6 +103,10 @@ class EmailVerificationService
             ])->save();
 
             $challenge->update(['consumed_at' => now()]);
+            if ($user->role === UserRole::Donor) {
+                $this->coordination->accountNotice($user->id, 'account_activated', 'تم تفعيل حسابك',
+                    'تم تأكيد بريدك الإلكتروني. تقدر تستخدم حسابك على حياة.');
+            }
 
             return ['user' => $user->refresh()];
         });

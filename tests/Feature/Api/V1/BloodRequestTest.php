@@ -102,6 +102,11 @@ class BloodRequestTest extends TestCase
         Sanctum::actingAs($this->member($bank, UserRole::BloodBankRep));
         $this->patchJson($url, ['blood_type' => 'O-'])->assertOk()
             ->assertJsonPath('data.blood_type_verified', true)->assertJsonPath('data.last_donation_date', '2026-09-02');
+        $this->patchJson($url, ['blood_type' => 'O-'])->assertOk();
+        $this->assertDatabaseCount('blood_request_notices', 1);
+        $this->assertDatabaseHas('blood_request_notices', [
+            'type' => 'blood_type_verified', 'donor_id' => $donor->id, 'request_id' => null,
+        ]);
         $this->patchJson('/api/v1/bank/donors/'.$unknown->id.'/donation-history', ['blood_type' => 'O-'])->assertOk()
             ->assertJsonPath('data.history_status', 'unverified');
         $this->getJson('/api/v1/bank/donors?pending=1')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $never->id);

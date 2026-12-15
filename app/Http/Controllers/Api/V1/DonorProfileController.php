@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\BloodTypeStatus;
 use App\Http\Controllers\Controller;
+use App\Services\BloodRequestCoordination;
 use App\Http\Resources\Api\V1\DonorProfileResource;
 use App\Models\User;
 use App\Support\Digits;
@@ -112,6 +113,7 @@ class DonorProfileController extends Controller
             $user->fill(Arr::only($data, ['name', 'phone']));
             $profile->fill(Arr::except($data, ['profile_version', 'name', 'phone']));
             $audited = $profile->isDirty('blood_type');
+            $matchingChanged = $profile->isDirty(['blood_type', 'city', 'is_available', 'visible_to_banks', 'notify_enabled']);
 
             if ($user->isDirty() || $profile->isDirty()) {
                 $user->save();
@@ -124,10 +126,13 @@ class DonorProfileController extends Controller
 
             $profile->load('bloodTypeVerifiedByBank:id,name');
             $user->setRelation('donorProfile', $profile)->load('donorEmailChange');
+            if ($matchingChanged) {
+                app(BloodRequestCoordination::class)->refreshDonor($user);
+            }
 
             return (new DonorProfileResource($user))
                 ->additional(['message' => 'تم حفظ التعديلات بنجاح.'])->response();
-        });
+        }, 3);
     }
 
     private function audit(User $user, string $action, string $description): void

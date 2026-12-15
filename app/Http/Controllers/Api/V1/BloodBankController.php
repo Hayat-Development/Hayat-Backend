@@ -6,6 +6,8 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
+use App\Models\BloodRequest;
+use App\Services\BloodRequestCoordination;
 use App\Models\User;
 use App\Rules\UniqueNationalId;
 use App\Support\Digits;
@@ -100,7 +102,7 @@ class BloodBankController extends Controller
         ];
     }
 
-    public function updateStatus(Request $request, int $bankId): JsonResponse
+    public function updateStatus(Request $request, int $bankId, BloodRequestCoordination $coordination): JsonResponse
     {
         $this->requireAdmin($request);
         $data = $request->validate([
@@ -110,7 +112,7 @@ class BloodBankController extends Controller
             'reason.required_if' => 'سبب التوقيف مطلوب.',
             'reason.min' => 'سبب التوقيف يجب أن يكون 3 أحرف على الأقل.',
         ]);
-        $bank = DB::transaction(function () use ($bankId, $data): BloodBank {
+        $bank = DB::transaction(function () use ($bankId, $data, $coordination): BloodBank {
             $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
             abort_if($bank->trashed() && $data['status'] === 'suspended', 409, 'هذه المؤسسة موقوفة بالفعل.');
             $reason = $data['status'] === 'suspended' ? trim($data['reason']) : null;
@@ -122,6 +124,8 @@ class BloodBankController extends Controller
             }
             if ($data['status'] === 'suspended') {
                 $this->revokeBankTokens($bank);
+                BloodRequest::where('bank_id', $bankId)->where('status', 'active')->lockForUpdate()->eachById(
+                    fn (BloodRequest $row) => $coordination->release($row, 'bank_suspended'));
             }
             DB::table('audit_logs')->insert([
                 'user_id' => request()->user()->id, 'action' => 'UPDATE_BLOOD_BANK_STATUS',
@@ -133,13 +137,17 @@ class BloodBankController extends Controller
         return response()->json(['message' => 'تم تحديث حالة المؤسسة بنجاح.', 'data' => $bank]);
     }
 
-    public function destroyPermanently(Request $request, int $bankId): JsonResponse
+    public function destroyPermanently(Request $request, int $bankId, BloodRequestCoordination $coordination): JsonResponse
     {
         $this->requireAdmin($request);
 
-        DB::transaction(function () use ($request, $bankId): void {
+        DB::transaction(function () use ($request, $bankId, $coordination): void {
             $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
             abort_unless($bank->trashed() || $bank->status === 'suspended', 409, 'أوقف المؤسسة قبل حذفها نهائيًا.');
+            BloodRequest::where('bank_id', $bankId)->where('status', 'active')->lockForUpdate()->eachById(function (BloodRequest $row) use ($coordination): void {
+                $row->update(['status' => 'cancelled', 'cancel_reason' => 'حُذفت المؤسسة.', 'cancelled_at' => now()]);
+                $coordination->release($row, 'request_cancelled');
+            });
 
             $team = $bank->users()->withTrashed()
                 ->whereIn('role', [UserRole::BloodBankRep->value, UserRole::BankStaff->value])

@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BloodRequestNoticeController;
+use App\Http\Controllers\Api\V1\BloodRequestResponseController;
 use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\BloodBankController;
 use App\Http\Controllers\Api\V1\DonorEmailChangeController;
@@ -32,6 +34,13 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/profile', [DonorProfileController::class, 'show']);
             Route::patch('/profile', [DonorProfileController::class, 'update']);
             Route::patch('/preferences', [DonorProfileController::class, 'preferences']);
+            Route::get('/requests', [BloodRequestResponseController::class, 'index']);
+            Route::get('/requests/{id}', [BloodRequestResponseController::class, 'show'])->whereNumber('id');
+            Route::put('/requests/{id}/response', [BloodRequestResponseController::class, 'respond'])->whereNumber('id');
+            Route::get('/active-commitment', [BloodRequestResponseController::class, 'active']);
+            Route::get('/notifications', [BloodRequestNoticeController::class, 'index'])->name('donor.notices.index');
+            Route::patch('/notifications/{id}/read', [BloodRequestNoticeController::class, 'read'])->whereNumber('id')->name('donor.notices.read');
+            Route::patch('/notifications/read-all', [BloodRequestNoticeController::class, 'readAll'])->name('donor.notices.read-all');
             Route::post('/profile/email/change', [DonorEmailChangeController::class, 'start'])->middleware('throttle:donor-email-send');
             Route::post('/profile/email/resend', [DonorEmailChangeController::class, 'resend'])->middleware('throttle:donor-email-send');
             Route::post('/profile/email/verify', [DonorEmailChangeController::class, 'verify']);
@@ -63,6 +72,11 @@ Route::middleware(['auth:sanctum', EnsureSprintFourBank::class, 'throttle:api'])
         Route::patch('/requests/{id}', [BloodRequestController::class, 'update'])->whereNumber('id');
         Route::post('/requests/{id}/cancel', [BloodRequestController::class, 'cancel'])->whereNumber('id');
         Route::get('/requests/{id}/candidates', [BloodRequestController::class, 'candidates'])->whereNumber('id');
+        Route::post('/requests/{id}/invitations', [BloodRequestResponseController::class, 'invite'])->whereNumber('id');
+        Route::get('/requests/{id}/responses', [BloodRequestResponseController::class, 'responses'])->whereNumber('id');
+        Route::get('/notifications', [BloodRequestNoticeController::class, 'index'])->name('bank.notices.index');
+        Route::patch('/notifications/{id}/read', [BloodRequestNoticeController::class, 'read'])->whereNumber('id')->name('bank.notices.read');
+        Route::patch('/notifications/read-all', [BloodRequestNoticeController::class, 'readAll'])->name('bank.notices.read-all');
         Route::get('/donors', [BankDonorHistoryController::class, 'lookup']);
         Route::patch('/donors/{id}/donation-history', [BankDonorHistoryController::class, 'update'])->whereNumber('id');
     });

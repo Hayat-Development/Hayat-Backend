@@ -8,6 +8,7 @@ use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
 use App\Models\User;
+use App\Services\BloodRequestCoordination;
 use App\Support\Digits;
 use App\Support\DonationWaitingPeriod;
 use Illuminate\Database\Eloquent\Builder;
@@ -72,7 +73,7 @@ class BankDonorHistoryController extends Controller
         return response()->json(['data' => $this->format($donor)]);
     }
 
-    public function update(Request $request, int $id): JsonResponse
+    public function update(Request $request, int $id, BloodRequestCoordination $coordination): JsonResponse
     {
         $data = $request->validate([
             'history_status' => ['required_without:blood_type', 'in:recorded,never_donated'],
@@ -84,7 +85,7 @@ class BankDonorHistoryController extends Controller
             return response()->json(['code' => 'FORBIDDEN_ROLE', 'message' => 'اعتماد فصيلة الدم من صلاحية الممثل الرسمي.'], 403);
         }
 
-        return DB::transaction(function () use ($request, $id, $data): JsonResponse {
+        return DB::transaction(function () use ($request, $id, $data, $coordination): JsonResponse {
             $bank = BloodBank::query()->where('status', 'active')->lockForUpdate()->find($request->user()->blood_bank_id);
             if (! $bank) {
                 return response()->json(['code' => 'BANK_SUSPENDED', 'message' => 'المؤسسة غير متاحة.'], 403);
@@ -93,6 +94,8 @@ class BankDonorHistoryController extends Controller
             $profile = $donor->donorProfile()->where('visible_to_banks', true)->where('city', $bank->city)->lockForUpdate()->firstOrFail();
             $previous = $profile->last_donation_date?->toDateString();
             $previousType = $profile->blood_type;
+            $newApproval = isset($data['blood_type'])
+                && ($profile->blood_type_status !== BloodTypeStatus::Verified || $data['blood_type'] !== $previousType);
             $date = isset($data['history_status']) ? ($data['last_donation_date'] ?? null) : $previous;
             $profile->forceFill([
                 ...(isset($data['history_status']) ? ['last_donation_date' => $date, 'donation_history_verified_at' => now()] : []),
@@ -113,8 +116,15 @@ class BankDonorHistoryController extends Controller
                 'created_at' => now(), 'updated_at' => now(),
             ]);
 
-            return response()->json(['data' => $this->format($donor->setRelation('donorProfile', $profile))]);
-        });
+            $donor->setRelation('donorProfile', $profile);
+            if ($newApproval) {
+                $coordination->accountNotice($donor->id, 'blood_type_verified', 'تم اعتماد فصيلة دمك',
+                    "اعتمدت {$bank->name} فصيلة دمك {$profile->blood_type}.", $profile->profile_version);
+            }
+            $coordination->refreshDonor($donor);
+
+            return response()->json(['data' => $this->format($donor)]);
+        }, 3);
     }
 
     private function donors(?string $city): Builder

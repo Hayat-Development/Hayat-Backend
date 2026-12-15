@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\EmailVerificationCodeNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class EmailVerificationTest extends TestCase
@@ -27,6 +28,10 @@ class EmailVerificationTest extends TestCase
         $this->assertNotNull($user->email_verified_at);
         $this->assertSame(UserStatus::Active, $user->status);
         $this->assertNotNull($challenge->refresh()->consumed_at);
+        $this->postJson('/api/v1/auth/email/verify', ['challenge_id' => $challenge->id, 'code' => $code])->assertOk();
+        Sanctum::actingAs($user);
+        $this->getJson('/api/v1/donor/notifications')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.type', 'account_activated')->assertJsonPath('data.0.request_id', null);
     }
 
     public function test_wrong_or_expired_codes_are_rejected(): void
