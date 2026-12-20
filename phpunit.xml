@@ -29,6 +29,7 @@
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="HAYAT_REQUIRE_EMAIL_DNS" value="false"/>
+        <env name="HAYAT_FIXED_VERIFICATION_CODE" value="" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

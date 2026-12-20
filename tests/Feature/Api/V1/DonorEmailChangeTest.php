@@ -50,6 +50,8 @@ class DonorEmailChangeTest extends TestCase
 
     public function test_email_change_enforces_limits_expiry_and_cancellation(): void
     {
+        $this->app['env'] = 'demo';
+        config()->set('hayat.email_verification.fixed_code', null);
         Notification::fake();
         $donor = User::factory()->create();
         DonorProfile::factory()->for($donor)->create();
@@ -58,6 +60,7 @@ class DonorEmailChangeTest extends TestCase
         $this->postJson(self::EMAIL.'/change', ['email' => 'new@example.com', 'current_password' => 'Password1'])
             ->assertAccepted();
         $this->postJson(self::EMAIL.'/resend')->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->assertSame('111111', $this->sentCode());
         $wrong = $this->sentCode() === '000000' ? '000001' : '000000';
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $this->postJson(self::EMAIL.'/verify', ['code' => $wrong])->assertUnprocessable();
@@ -68,6 +71,7 @@ class DonorEmailChangeTest extends TestCase
         $this->travel(61)->seconds();
         $this->postJson(self::EMAIL.'/resend')->assertAccepted()->assertJsonPath('data.pending_email', 'new@example.com');
         $code = $this->sentCode();
+        $this->assertSame('111111', $code);
         $this->travel(11)->minutes();
         $this->postJson(self::EMAIL.'/verify', ['code' => $code])->assertUnprocessable();
         $this->deleteJson(self::EMAIL.'/change')->assertOk()->assertJsonPath('data.email', $donor->email);

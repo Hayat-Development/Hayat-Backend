@@ -8,7 +8,11 @@ class VerificationCodeGenerator
     {
         $fixedCode = config('hayat.email_verification.fixed_code');
 
-        if (app()->environment('local', 'testing')
+        if ($fixedCode === null && app()->environment('local', 'demo')) {
+            return '111111';
+        }
+
+        if (app()->environment('local', 'testing', 'demo')
             && is_string($fixedCode)
             && preg_match('/\A[0-9]{6}\z/', $fixedCode) === 1) {
             return $fixedCode;

@@ -111,6 +111,24 @@ class EmailVerificationTest extends TestCase
         ])->assertOk();
     }
 
+    public function test_demo_registration_correction_and_resend_use_the_same_test_code(): void
+    {
+        $this->app['env'] = 'demo';
+        config()->set('hayat.email_verification.fixed_code', null);
+        [$user, $challenge, $code] = $this->registeredChallenge();
+        $this->assertSame('111111', $code);
+
+        $newId = $this->patchJson('/api/v1/auth/email', [
+            'challenge_id' => $challenge->id,
+            'email' => 'corrected@gmail.com',
+        ])->assertOk()->json('data.challenge_id');
+        $this->assertSame('111111', Notification::sent($user, EmailVerificationCodeNotification::class)->last()->code);
+
+        $this->travel(61)->seconds();
+        $this->postJson('/api/v1/auth/email/resend', ['challenge_id' => $newId])->assertAccepted();
+        $this->postJson('/api/v1/auth/email/verify', ['challenge_id' => $newId, 'code' => '111111'])->assertOk();
+    }
+
     /** @return array{User, EmailVerificationCode, string} */
     private function registeredChallenge(): array
     {
