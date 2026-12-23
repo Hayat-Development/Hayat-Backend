@@ -1,0 +1,32 @@
+### 1. تسجيل الدخول للحصول على التوكن (Bearer Token)
+POST http://127.0.0.1:8000/api/v1/org/staff
+Content-Type: application/json
+Accept: application/json
+
+{
+    "email": "staff@hayat.demo",
+    "password": "password"
+}
+
+### 2. إنشاء طلب دم جديد (Sprint 4)
+POST http://127.0.0.1:8000/api/v1/bank/requests
+Authorization: Bearer 1|HpmL33VpAVyPlfLPfk6gQ0CcvJqOK0AmvtUW39Bs16cddebd
+Content-Type: application/json
+Accept: application/json
+
+
+ {
+    "bank_id": 1,
+    "blood_type": "O+",
+    "units": 2,
+    "priority": "high",
+    "notes": "الطابق الأرضي، المدخل الشرقي."
+}
+### 3. جلب قائمة طلبات المؤسسة (GET)
+GET http://127.0.0.1:8000/api/v1/bank/requests
+Authorization: Bearer 1|HpmL33VpAVyPlfLPfk6gQ0CcvJqOK0AmvtUW39Bs16cddebd
+Accept: application/json
+### 4. مطابقة المتبرعين للطلب
+GET http://127.0.0.1:8000/api/v1/bank/requests/1/candidates
+Authorization: Bearer 1|HpmL33VpAVyPlfLPfk6gQ0CcvJqOK0AmvtUW39Bs16cddebd
+Accept: application/json
