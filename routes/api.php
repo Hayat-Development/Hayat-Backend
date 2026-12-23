@@ -1,21 +1,24 @@
 <?php
 
+use App\Http\Controllers\Api\BloodRequestController;
+use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BankDonorHistoryController;
+use App\Http\Controllers\Api\V1\BankVoluntaryRequestController;
+use App\Http\Controllers\Api\V1\BloodBankController;
 use App\Http\Controllers\Api\V1\BloodRequestNoticeController;
 use App\Http\Controllers\Api\V1\BloodRequestResponseController;
-use App\Http\Controllers\Api\V1\AdminUserController;
-use App\Http\Controllers\Api\V1\BloodBankController;
+use App\Http\Controllers\Api\V1\BloodTypeVerificationController;
 use App\Http\Controllers\Api\V1\DonorEmailChangeController;
 use App\Http\Controllers\Api\V1\DonorProfileController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\LookupController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\StaffController;
+use App\Http\Controllers\Api\V1\VoluntaryRequestController;
 use App\Http\Middleware\EnsureDonorAccount;
 use App\Http\Middleware\EnsureSprintFourBank;
-use App\Http\Controllers\Api\V1\BankDonorHistoryController;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Api\BloodRequestController;
 
 Route::prefix('v1')->group(function (): void {
     Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:register');
@@ -45,6 +48,21 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/profile/email/resend', [DonorEmailChangeController::class, 'resend'])->middleware('throttle:donor-email-send');
             Route::post('/profile/email/verify', [DonorEmailChangeController::class, 'verify']);
             Route::delete('/profile/email/change', [DonorEmailChangeController::class, 'cancel']);
+
+            // Sprint 6 - الطلبات الطوعية والمواعيد للمتبرع
+            Route::prefix('voluntary-requests')->group(function (): void {
+                Route::get('/', [VoluntaryRequestController::class, 'index']);
+                Route::post('/', [VoluntaryRequestController::class, 'store']);
+                Route::get('/active', [VoluntaryRequestController::class, 'active']);
+                Route::get('/{voluntaryRequest}', [VoluntaryRequestController::class, 'show'])->whereNumber('voluntaryRequest');
+                Route::post('/{voluntaryRequest}/cancel', [VoluntaryRequestController::class, 'cancel'])->whereNumber('voluntaryRequest');
+                Route::put('/{voluntaryRequest}/appointment/reply', [VoluntaryRequestController::class, 'respondAppointment'])->whereNumber('voluntaryRequest');
+                // Alias للتوافق مع أي استدعاء سابق
+                Route::post('/{voluntaryRequest}/appointment/respond', [VoluntaryRequestController::class, 'respondAppointment'])->whereNumber('voluntaryRequest');
+            });
+
+            // Sprint 6 - رد المتبرع على موعد استجابة حملة (فعّليها بعد إضافة الدالة في Controller)
+            // Route::put('/requests/{id}/appointment/reply', [BloodRequestResponseController::class, 'replyAppointment'])->whereNumber('id');
         });
 
     Route::middleware(['auth:sanctum', 'active.account', 'throttle:api'])->group(function (): void {
@@ -62,8 +80,12 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/org/staff', [StaffController::class, 'store']);
         Route::patch('/org/staff/{staffId}/status', [StaffController::class, 'updateStatus'])->whereNumber('staffId');
         Route::delete('/org/staff/{staffId}/permanent', [StaffController::class, 'destroyPermanently'])->whereNumber('staffId');
+
+        // Sprint 6 - توثيق فصيلة الدم (تأكدي من اسم middleware الممثل الرسمي أو التحقق داخل الكنترولر بإرجاع 403 لـ STAFF)
+        Route::post('/blood-type-verifications', [BloodTypeVerificationController::class, 'store']);
     });
 });
+
 Route::middleware(['auth:sanctum', EnsureSprintFourBank::class, 'throttle:api'])
     ->prefix('v1/bank')->group(function (): void {
         Route::get('/requests', [BloodRequestController::class, 'index']);
@@ -79,4 +101,17 @@ Route::middleware(['auth:sanctum', EnsureSprintFourBank::class, 'throttle:api'])
         Route::patch('/notifications/read-all', [BloodRequestNoticeController::class, 'readAll'])->name('bank.notices.read-all');
         Route::get('/donors', [BankDonorHistoryController::class, 'lookup']);
         Route::patch('/donors/{id}/donation-history', [BankDonorHistoryController::class, 'update'])->whereNumber('id');
+
+        // Sprint 6 - إدارة الطلبات الطوعية والمواعيد للمؤسسة
+        Route::prefix('voluntary-requests')->group(function (): void {
+            Route::get('/', [BankVoluntaryRequestController::class, 'index']);
+            Route::get('/{voluntaryRequest}', [BankVoluntaryRequestController::class, 'show'])->whereNumber('voluntaryRequest');
+            Route::post('/{voluntaryRequest}/appointment', [BankVoluntaryRequestController::class, 'proposeAppointment'])->whereNumber('voluntaryRequest');
+            Route::post('/{voluntaryRequest}/decline', [BankVoluntaryRequestController::class, 'decline'])->whereNumber('voluntaryRequest');
+            Route::post('/{voluntaryRequest}/complete', [BankVoluntaryRequestController::class, 'complete'])->whereNumber('voluntaryRequest');
+        });
+
+        // Sprint 6 - تحديد موعد استجابة حملة (فعّليها بعد إضافة الدالة في Controller)
+        // Route::post('/requests/{id}/responses/{responseId}/appointment', [BloodRequestResponseController::class, 'scheduleAppointment'])
+        //     ->whereNumber(['id', 'responseId']);
     });

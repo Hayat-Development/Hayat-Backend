@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\BloodRequest;
 use App\Models\User;
+use App\Models\VoluntaryRequest;
 use App\Support\DonationWaitingPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,6 +39,9 @@ class BloodRequestCoordination
                 ->where(fn ($date) => $date->whereNull('last_donation_date')->orWhere('last_donation_date', '<=', $cutoff)))
             ->whereNotExists(fn ($active) => $active->selectRaw('1')->from('blood_request_responses')
                 ->whereColumn('active_donor_id', 'users.id'))
+            ->whereNotExists(fn ($voluntary) => $voluntary->selectRaw('1')->from('voluntary_requests')
+                ->whereColumn('donor_id', 'users.id')
+                ->whereIn('status', [VoluntaryRequest::STATUS_PENDING, VoluntaryRequest::STATUS_ACCEPTED]))
             ->whereNotExists(fn ($legacy) => $legacy->selectRaw('1')->from('donation_responses')
                 ->join('donation_requests', 'donation_requests.id', '=', 'donation_responses.donation_request_id')
                 ->whereColumn('donation_responses.user_id', 'users.id')->where('donation_responses.status', 'accepted')
@@ -60,9 +64,18 @@ class BloodRequestCoordination
         return $requests;
     }
 
+    public function hasActiveVoluntaryCommitment(int $donorId): bool
+    {
+        return DB::table('voluntary_requests')
+            ->where('donor_id', $donorId)
+            ->whereIn('status', [VoluntaryRequest::STATUS_PENDING, VoluntaryRequest::STATUS_ACCEPTED])
+            ->exists();
+    }
+
     public function hasCommitment(int $donorId): bool
     {
         return DB::table('blood_request_responses')->where('active_donor_id', $donorId)->exists()
+            || $this->hasActiveVoluntaryCommitment($donorId)
             || DB::table('donation_responses')->join('donation_requests', 'donation_requests.id', '=', 'donation_responses.donation_request_id')
                 ->where('donation_responses.user_id', $donorId)->where('donation_responses.status', 'accepted')
                 ->where('donation_requests.status', 'pending')->whereNull('donation_requests.institution_archived_at')->exists();
@@ -94,12 +107,12 @@ class BloodRequestCoordination
             'طلب دم مناسب', 'يوجد طلب دم يمكنك الاطلاع عليه.', donor: $donor);
     }
 
-    public function notice(?int $request, string $key, string $type, string $title, string $body, ?int $donor = null, ?int $bank = null): array
+    public function notice(?int $request, string $key, string $type, string $title, string $body, ?int $donor = null, ?int $bank = null, array $extra = []): array
     {
-        return [
+        return array_merge([
             'request_id' => $request, 'event_key' => $key, 'type' => $type, 'title' => $title, 'body' => $body,
             'donor_id' => $donor, 'bank_id' => $bank, 'created_at' => now(),
-        ];
+        ], $extra);
     }
 
     public function accountNotice(int $donor, string $type, string $title, string $body, int $revision = 1): void
