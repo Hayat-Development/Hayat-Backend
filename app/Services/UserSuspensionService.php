@@ -39,6 +39,7 @@ class UserSuspensionService
             }
 
             if ($suspending) {
+                app(\App\AppointmentService::class)->suspend($request->user(), donor: $id);
                 $user->tokens()->delete();
             }
 
@@ -57,12 +58,17 @@ class UserSuspensionService
             $hasHistory = DB::table('donation_responses')->where('user_id', $id)->exists()
                 || DB::table('donation_requests')->where('blood_bank_id', $id)->exists()
                 || DB::table('donor_profiles')->where('blood_type_verified_by_user_id', $id)->exists()
-                || DB::table('audit_logs')->where('user_id', $id)->exists()
+                || DB::table('audit_logs')->where('user_id', $id)
+                    ->whereNotIn('action', ['voluntary_pending', 'voluntary_cancelled',
+                        'voluntary_appointment_accepted', 'voluntary_appointment_change_requested',
+                        'voluntary_appointment_cancelled', 'campaign_appointment_accepted',
+                        'campaign_appointment_change_requested', 'campaign_appointment_cancelled'])->exists()
                 || $user->organizationMembership()->exists();
             abort_if($hasHistory, 409, 'لا يمكن حذف هذا الحساب نهائيًا لارتباطه بسجلات محفوظة. يمكن إبقاؤه موقوفًا.');
 
             $user->tokens()->delete();
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            app(\App\AppointmentService::class)->suspend($actor, donor: $id);
             $user->forceDelete();
             $this->audit($actor, $action, 'Permanently deleted user '.$id);
         });

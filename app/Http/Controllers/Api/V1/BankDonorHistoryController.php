@@ -142,7 +142,7 @@ class BankDonorHistoryController extends Controller
 
         return [
             'id' => $donor->id, 'name' => $donor->name, 'phone' => $donor->phone,
-            'blood_type' => $profile->blood_type, 'city' => $profile->city, 'area' => $profile->area,
+            'profile_version' => $profile->profile_version, 'blood_type' => $profile->blood_type, 'city' => $profile->city, 'area' => $profile->area,
             'blood_type_verified' => $profile->blood_type_status === BloodTypeStatus::Verified,
             'last_donation_date' => $date,
             'history_status' => $verified ? ($date ? 'recorded' : 'never_donated') : 'unverified',

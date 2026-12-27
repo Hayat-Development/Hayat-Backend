@@ -29,6 +29,12 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request): bool => $request->is('api/*') || $request->expectsJson()
         );
 
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $exception, Request $request) {
+            if ($request->is('api/*') && preg_match('/^([A-Z_]+): (.+)$/u', $exception->getMessage(), $parts)) {
+                return response()->json(['code' => $parts[1], 'message' => $parts[2]], 409);
+            }
+        });
+
         $exceptions->render(function (ValidationException $exception, Request $request) {
             if (! $request->is('api/*')) {
                 return null;

@@ -112,7 +112,7 @@ class BloodBankController extends Controller
             'reason.required_if' => 'سبب التوقيف مطلوب.',
             'reason.min' => 'سبب التوقيف يجب أن يكون 3 أحرف على الأقل.',
         ]);
-        $bank = DB::transaction(function () use ($bankId, $data, $coordination): BloodBank {
+        $bank = DB::transaction(function () use ($bankId, $data, $coordination, $request): BloodBank {
             $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
             abort_if($bank->trashed() && $data['status'] === 'suspended', 409, 'هذه المؤسسة موقوفة بالفعل.');
             $reason = $data['status'] === 'suspended' ? trim($data['reason']) : null;
@@ -123,9 +123,10 @@ class BloodBankController extends Controller
                 $bank->save();
             }
             if ($data['status'] === 'suspended') {
+                app(\App\AppointmentService::class)->suspend($request->user(), bank: $bankId);
                 $this->revokeBankTokens($bank);
                 BloodRequest::where('bank_id', $bankId)->where('status', 'active')->lockForUpdate()->eachById(
-                    fn (BloodRequest $row) => $coordination->release($row, 'bank_suspended'));
+                    fn (BloodRequest $row) => $coordination->release($row, 'bank_suspended', $request->user()));
             }
             DB::table('audit_logs')->insert([
                 'user_id' => request()->user()->id, 'action' => 'UPDATE_BLOOD_BANK_STATUS',
@@ -144,9 +145,10 @@ class BloodBankController extends Controller
         DB::transaction(function () use ($request, $bankId, $coordination): void {
             $bank = BloodBank::withTrashed()->lockForUpdate()->findOrFail($bankId);
             abort_unless($bank->trashed() || $bank->status === 'suspended', 409, 'أوقف المؤسسة قبل حذفها نهائيًا.');
-            BloodRequest::where('bank_id', $bankId)->where('status', 'active')->lockForUpdate()->eachById(function (BloodRequest $row) use ($coordination): void {
+            app(\App\AppointmentService::class)->suspend($request->user(), bank: $bankId);
+            BloodRequest::where('bank_id', $bankId)->where('status', 'active')->lockForUpdate()->eachById(function (BloodRequest $row) use ($coordination, $request): void {
                 $row->update(['status' => 'cancelled', 'cancel_reason' => 'حُذفت المؤسسة.', 'cancelled_at' => now()]);
-                $coordination->release($row, 'request_cancelled');
+                $coordination->release($row, 'request_cancelled', $request->user());
             });
 
             $team = $bank->users()->withTrashed()

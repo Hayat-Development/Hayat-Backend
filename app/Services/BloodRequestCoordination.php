@@ -115,15 +115,21 @@ class BloodRequestCoordination
         ], $extra);
     }
 
-    public function accountNotice(int $donor, string $type, string $title, string $body, int $revision = 1): void
+    public function accountNotice(int $donor, string $type, string $title, string $body, int $revision = 1, ?int $voluntaryId = null): void
     {
         DB::table('blood_request_notices')->upsert([
-            $this->notice(null, "{$type}:{$donor}:{$revision}", $type, $title, $body, donor: $donor),
+            $this->notice(null, "{$type}:{$donor}:{$revision}", $type, $title, $body, donor: $donor, extra: ['voluntary_request_id' => $voluntaryId]),
         ], ['event_key'], ['event_key']);
     }
 
-    public function release(BloodRequest $request, string $event): void
+    public function release(BloodRequest $request, string $event, User $actor): void
     {
+        $active = DB::table('blood_request_responses')->where('request_id', $request->id)
+            ->whereNotNull('active_donor_id')->orderBy('active_donor_id')->get();
+        foreach ($active as $response) {
+            User::withTrashed()->lockForUpdate()->find($response->active_donor_id);
+            app(\App\AppointmentService::class)->cancelResponse($response->id, $actor);
+        }
         DB::table('blood_request_responses')->where('request_id', $request->id)->whereNotNull('active_donor_id')
             ->update(['active_donor_id' => null, 'released_at' => now()]);
 

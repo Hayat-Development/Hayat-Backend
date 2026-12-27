@@ -36,6 +36,7 @@ class BloodRequestNoticeController extends Controller
         return response()->json([
             'data' => $page->getCollection()->map(fn ($notice) => [
                 'id' => $notice->id, 'type' => $notice->type, 'request_id' => $notice->request_id,
+                'voluntary_request_id' => $notice->voluntary_request_id, 'response_id' => $notice->response_id,
                 'title' => $notice->title, 'body' => $notice->body, 'read' => $notice->read_at !== null,
                 'created_at' => CarbonImmutable::parse($notice->created_at)->toISOString(),
             ]),

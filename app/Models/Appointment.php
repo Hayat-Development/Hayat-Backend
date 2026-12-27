@@ -11,9 +11,13 @@ class Appointment extends Model
     use HasFactory;
 
     public const STATUS_PROPOSED = 'proposed';
+
     public const STATUS_CHANGE_REQUESTED = 'change_requested';
+
     public const STATUS_ACCEPTED = 'accepted';
+
     public const STATUS_COMPLETED = 'completed';
+
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $table = 'appointments';
@@ -56,5 +60,11 @@ class Appointment extends Model
     public function proposedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'proposed_by');
+    }
+
+    public function details(): array
+    {
+        return $this->only('id', 'status', 'scheduled_at', 'appointment_version', 'note', 'responded_at',
+            'voluntary_request_id', 'blood_request_id', 'response_id');
     }
 }

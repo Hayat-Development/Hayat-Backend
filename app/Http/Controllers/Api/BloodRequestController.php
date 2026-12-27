@@ -127,7 +127,7 @@ class BloodRequestController extends Controller
             ]);
             $row->setRelation('bank', $bank);
             if ($cancel) {
-                $this->coordination->release($row, 'request_cancelled');
+                $this->coordination->release($row, 'request_cancelled', $request->user());
                 $row->accepted_count = 0;
             } elseif (array_key_exists('blood_type', $after)) {
                 $this->coordination->notifyMatches($row);

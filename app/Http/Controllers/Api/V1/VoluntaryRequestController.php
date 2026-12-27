@@ -7,10 +7,10 @@ use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
 use App\Models\VoluntaryRequest;
 use App\Services\BloodRequestCoordination;
-use App\Support\DonationWaitingPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class VoluntaryRequestController extends Controller
@@ -28,7 +28,7 @@ class VoluntaryRequestController extends Controller
             ->latest('id')
             ->paginate(15);
 
-        return response()->json($items);
+        return response()->json(VoluntaryRequest::page($items));
     }
 
     public function active(Request $request): JsonResponse
@@ -44,7 +44,7 @@ class VoluntaryRequestController extends Controller
             ->first();
 
         return response()->json([
-            'data' => $active,
+            'data' => $active?->details(),
         ]);
     }
 
@@ -57,7 +57,7 @@ class VoluntaryRequestController extends Controller
         $voluntaryRequest->loadMissing(['bank', 'latestAppointment']);
 
         return response()->json([
-            'data' => $voluntaryRequest,
+            'data' => $voluntaryRequest->details(),
         ]);
     }
 
@@ -69,28 +69,14 @@ class VoluntaryRequestController extends Controller
             'notes' => ['nullable', 'string', 'max:400'],
         ]);
 
-        $donor = $request->user()->loadMissing('donorProfile');
-
-        return DB::transaction(function () use ($data, $donor) {
-            // قفل سجل المتبرع لمنع سباق الطلبات المتزامنة
-            DB::table('users')->where('id', $donor->id)->lockForUpdate()->first();
-
+        return DB::transaction(function () use ($data, $request) {
+            $bank = BloodBank::lockForUpdate()->find($data['bank_id']);
+            $donor = $this->appointments->donor($request->user()->id, $data['kind'] === 'donation');
+            if (! $bank || $bank->status !== 'active' || blank($bank->city) || $bank->city !== $donor->donorProfile->city) {
+                throw ValidationException::withMessages(['bank_id' => 'اختر مؤسسة نشطة من مدينتك.']);
+            }
             if ($this->coordination->hasCommitment($donor->id)) {
-                throw new ConflictHttpException('ACTIVE_COMMITMENT: لديك تنسيق أو طلب نشط بالفعل.');
-            }
-
-            if ($data['kind'] === VoluntaryRequest::KIND_DONATION) {
-                $lastDonation = $donor->donorProfile?->last_donation_date?->toDateString();
-                $waiting = DonationWaitingPeriod::forDate($lastDonation);
-                if (! empty($waiting['is_blocked'])) {
-                    throw new ConflictHttpException('DONATION_WAITING_PERIOD: لا يمكنك طلب تبرع خلال فترة الانتظار (90 يوماً).');
-                }
-            }
-
-            $bank = BloodBank::query()->findOrFail($data['bank_id']);
-
-            if (isset($bank->is_active) && ! $bank->is_active) {
-                abort(422, 'المؤسسة المختارة غير نشطة.');
+                throw new ConflictHttpException('ACTIVE_COMMITMENT: لديك تنسيق نشط بالفعل.');
             }
 
             $voluntary = VoluntaryRequest::create([
@@ -102,8 +88,10 @@ class VoluntaryRequestController extends Controller
                 'version' => 1,
             ]);
 
+            $this->appointments->event($voluntary, $donor, 'تم إرسال طلبك للمؤسسة');
+
             return response()->json([
-                'data' => $voluntary->load('bank'),
+                'data' => $voluntary->details(),
             ], 201);
         });
     }
@@ -116,15 +104,15 @@ class VoluntaryRequestController extends Controller
         ]);
 
         return DB::transaction(function () use ($request, $voluntaryRequest, $data) {
+            abort_unless($voluntaryRequest->donor_id === $request->user()->id, 404);
+            $this->appointments->donor($request->user()->id, false);
             $locked = VoluntaryRequest::query()->lockForUpdate()->findOrFail($voluntaryRequest->id);
 
             if ($locked->donor_id !== $request->user()->id) {
                 abort(404);
             }
 
-            if ($locked->version !== (int) $data['expected_version']) {
-                throw new ConflictHttpException('STALE_VOLUNTARY_REQUEST: تم تحديث الطلب من جلسة أخرى.');
-            }
+            $locked->checkVersion((int) $data['expected_version']);
 
             if (! $locked->isActive()) {
                 throw new ConflictHttpException('REQUEST_CLOSED: الطلب مغلق بالفعل.');
@@ -138,35 +126,20 @@ class VoluntaryRequestController extends Controller
                 'version' => $locked->version + 1,
             ]);
 
-            $this->appointments->cancelForVoluntary($locked->id);
+            if ($slot = $locked->latestAppointment) {
+                $this->appointments->finish($slot, $request->user());
+            }
+            $this->appointments->event($locked, $request->user(), 'تراجع المتبرع عن الطلب');
+            $this->coordination->refreshDonor($request->user()->fresh());
 
             return response()->json([
-                'data' => $locked->fresh(['bank', 'latestAppointment']),
+                'data' => $locked->details(),
             ]);
         });
     }
 
     public function respondAppointment(Request $request, VoluntaryRequest $voluntaryRequest): JsonResponse
     {
-        $data = $request->validate([
-            'expected_version' => ['required', 'integer', 'min:1'],
-            'status' => ['required', 'in:accepted,change_requested'],
-            'requested_at' => ['nullable', 'date'],
-        ]);
-
-        $result = $this->appointments->replyForVoluntary(
-            request: $voluntaryRequest,
-            donor: $request->user(),
-            status: $data['status'],
-            expectedVersion: (int) $data['expected_version'],
-            requestedAtIso: $data['requested_at'] ?? null
-        );
-
-        return response()->json([
-            'data' => [
-                'request' => $result['request']->load('bank'),
-                'appointment' => $result['appointment'],
-            ],
-        ]);
+        return response()->json(['data' => $this->appointments->voluntary($request, $voluntaryRequest, true)]);
     }
 }

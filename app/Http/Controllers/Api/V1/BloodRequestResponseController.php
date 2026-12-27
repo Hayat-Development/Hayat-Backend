@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\BloodRequestController;
 use App\Http\Controllers\Controller;
+use App\AppointmentService;
+use App\Models\Appointment;
 use App\Models\BloodBank;
 use App\Models\BloodRequest;
 use App\Models\User;
@@ -17,6 +19,16 @@ use Illuminate\Support\Facades\DB;
 class BloodRequestResponseController extends Controller
 {
     public function __construct(private BloodRequestCoordination $coordination) {}
+
+    public function scheduleAppointment(Request $request, int $id, int $responseId, AppointmentService $service): JsonResponse
+    {
+        return response()->json(['data' => $service->campaign($request, $id, $responseId)]);
+    }
+
+    public function replyAppointment(Request $request, int $id, AppointmentService $service): JsonResponse
+    {
+        return response()->json(['data' => $service->campaign($request, $id)]);
+    }
 
     public function index(Request $request, BloodRequestController $bloodRequests): JsonResponse
     {
@@ -121,9 +133,10 @@ class BloodRequestResponseController extends Controller
             };
             if ($bank) {
                 DB::table('blood_request_notices')->insert($this->coordination->notice($id,
-                    "response:{$response->id}:{$response->revision}", "response_{$status}", $title, $donor->name, bank: $bank->id));
+                    "response:{$response->id}:{$response->revision}", "response_{$status}", $title, $donor->name, bank: $bank->id, extra: ['response_id' => $response->id]));
             }
             if ($status === 'withdrawn') {
+                app(AppointmentService::class)->cancelResponse($response->id, $donor);
                 $this->coordination->refreshDonor($donor);
             }
 
@@ -177,8 +190,11 @@ class BloodRequestResponseController extends Controller
         $direction = ($data['sort'] ?? '') === 'oldest' ? 'asc' : 'desc';
         $page = $query->orderBy('responded_at', $direction)->orderBy('id', $direction)->paginate(20);
 
+        $slots = Appointment::whereIn('response_id', $page->pluck('id'))->where('status', '!=', 'cancelled')
+            ->orderBy('id')->get()->keyBy('response_id');
+
         return $bloodRequests->page($page, $page->getCollection()->map(fn ($row) => [
-            ...$this->formatResponse($row), 'donor' => ['id' => $row->donor_id, 'name' => $row->donor_name],
+            ...$this->formatResponse($row, $slots), 'donor' => ['id' => $row->donor_id, 'name' => $row->donor_name],
         ]));
     }
 
@@ -195,9 +211,15 @@ class BloodRequestResponseController extends Controller
         ];
     }
 
-    private function formatResponse(object $response): array
+    private function formatResponse(object $response, $slots = null): array
     {
+        $slot = $slots !== null ? $slots->get($response->id) : Appointment::where('response_id', $response->id)
+            ->where('status', '!=', 'cancelled')->latest('id')->first();
+
         return [
+            'appointment' => $slot?->details(),
+            'can_schedule' => (bool) $response->active_donor_id && (! $slot || $slot->status === 'change_requested'),
+            'can_reply_appointment' => (bool) $response->active_donor_id && $slot?->status === 'proposed' && $slot->scheduled_at->isFuture(),
             'id' => $response->id, 'request_id' => $response->request_id, 'status' => $response->status,
             'responded_at' => CarbonImmutable::parse($response->responded_at)->toISOString(),
             'released_at' => $response->released_at ? CarbonImmutable::parse($response->released_at)->toISOString() : null,

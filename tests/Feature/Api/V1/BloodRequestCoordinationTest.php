@@ -147,4 +147,57 @@ class BloodRequestCoordinationTest extends TestCase
         ]);
         return $donor;
     }
+
+    public function test_campaign_appointment_versions_and_withdrawal(): void
+    {
+        $rep = $this->rep('first', 'غزة');
+        $donor = $this->donor('غزة');
+        Sanctum::actingAs($rep);
+        $id = $this->publish();
+        Sanctum::actingAs($donor);
+        $path = self::DONOR."/requests/$id";
+        $response = $this->putJson("$path/response", ['status' => 'accepted'])->assertOk()->json('data.id');
+        $schedule = self::BANK."/requests/$id/responses/$response/appointment";
+        Sanctum::actingAs($rep);
+        $proposal = ['expected_version' => 0, 'scheduled_at' => now()->addDays(1)->toISOString()];
+        Sanctum::actingAs($this->rep('other', 'غزة'));
+        $this->postJson($schedule, $proposal)->assertNotFound();
+        Sanctum::actingAs($this->donor('غزة'));
+        $this->putJson("$path/appointment/reply", ['status' => 'accepted', 'expected_version' => 1])->assertNotFound();
+        Sanctum::actingAs($rep);
+        $this->postJson($schedule, $proposal)->assertOk()->assertJsonPath('data.appointment_version', 1);
+        $this->postJson($schedule, $proposal)->assertConflict()->assertJsonPath('code', 'STALE_APPOINTMENT');
+        Sanctum::actingAs($donor);
+        $this->getJson($path)->assertJsonPath('data.my_response.can_reply_appointment', true);
+        $time = now()->addDays(2)->toISOString();
+        $this->putJson("$path/appointment/reply", ['status' => 'change_requested', 'requested_at' => $time,
+            'expected_version' => 1])->assertOk();
+        Sanctum::actingAs($rep);
+        $this->postJson($schedule, ['expected_version' => 2, 'scheduled_at' => $time])->assertOk();
+        Sanctum::actingAs($donor);
+        $this->putJson("$path/appointment/reply", ['status' => 'accepted', 'expected_version' => 3])->assertOk();
+        $this->putJson("$path/response", ['status' => 'withdrawn'])->assertOk();
+        $this->assertDatabaseHas('appointments', ['response_id' => $response, 'status' => 'cancelled', 'appointment_version' => 5]);
+        $this->putJson("$path/appointment/reply", ['status' => 'accepted', 'expected_version' => 4])->assertConflict();
+    }
+
+    public function test_voluntary_and_campaign_commitments_exclude_each_other(): void
+    {
+        $rep = $this->rep('first', 'غزة');
+        $donor = $this->donor('غزة');
+        Sanctum::actingAs($rep);
+        $id = $this->publish();
+        Sanctum::actingAs($donor);
+        $path = self::DONOR.'/voluntary-requests';
+        $data = ['bank_id' => $rep->blood_bank_id, 'kind' => 'blood_type_check'];
+        $request = $this->postJson($path, $data)->assertCreated()->json('data.id');
+        $campaign = self::DONOR."/requests/$id/response";
+        $this->putJson($campaign, ['status' => 'accepted'])->assertConflict()->assertJsonPath('code', 'ACTIVE_COMMITMENT');
+        Sanctum::actingAs($rep);
+        $this->getJson(self::BANK."/requests/$id/candidates")->assertJsonCount(0, 'data');
+        $this->postJson(self::BANK."/voluntary-requests/$request/decline", ['reason' => 'No capacity', 'expected_version' => 1])->assertOk();
+        Sanctum::actingAs($donor);
+        $this->putJson($campaign, ['status' => 'accepted'])->assertOk();
+        $this->postJson($path, $data)->assertConflict()->assertJsonPath('code', 'ACTIVE_COMMITMENT');
+    }
 }
