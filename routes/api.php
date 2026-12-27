@@ -98,6 +98,7 @@ Route::middleware(['auth:sanctum', EnsureSprintFourBank::class, 'throttle:api'])
         Route::patch('/notifications/read-all', [BloodRequestNoticeController::class, 'readAll'])->name('bank.notices.read-all');
         Route::post('/donors/{id}/blood-type-results', [BloodTypeVerificationController::class, 'independent'])->whereNumber('id');
         Route::get('/donors', [BankDonorHistoryController::class, 'lookup']);
+        Route::get('/donors/{id}/donation-history', [BankDonorHistoryController::class, 'show'])->whereNumber('id');
         Route::patch('/donors/{id}/donation-history', [BankDonorHistoryController::class, 'update'])->whereNumber('id');
 
         Route::prefix('voluntary-requests')->group(function (): void {

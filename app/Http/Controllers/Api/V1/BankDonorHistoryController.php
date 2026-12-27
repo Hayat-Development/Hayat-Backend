@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class BankDonorHistoryController extends Controller
 {
@@ -73,16 +74,25 @@ class BankDonorHistoryController extends Controller
         return response()->json(['data' => $this->format($donor)]);
     }
 
+    public function show(Request $request, int $id): JsonResponse
+    {
+        $city = $request->user()->bloodBank()->value('city');
+        abort_if(blank($city), 404);
+        $donor = $this->donors($city)->with('donorProfile')->findOrFail($id);
+
+        return response()->json(['data' => $this->format($donor)]);
+    }
+
     public function update(Request $request, int $id, BloodRequestCoordination $coordination): JsonResponse
     {
         $data = $request->validate([
             'history_status' => ['required_without:blood_type', 'in:recorded,never_donated'],
             'blood_type' => ['sometimes', 'required', 'in:O-,O+,A-,A+,B-,B+,AB-,AB+'],
-            'last_donation_date' => ['required_if:history_status,recorded', 'prohibited_if:history_status,never_donated',
+            'last_donation_date' => ['required_if:history_status,recorded', 'prohibited_unless:history_status,recorded',
                 'nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(DonationWaitingPeriod::TIMEZONE)->toDateString()],
         ]);
-        if (isset($data['blood_type']) && $request->user()->role !== UserRole::BloodBankRep) {
-            return response()->json(['code' => 'FORBIDDEN_ROLE', 'message' => 'اعتماد فصيلة الدم من صلاحية الممثل الرسمي.'], 403);
+        if ((isset($data['blood_type']) || isset($data['history_status'])) && $request->user()->role !== UserRole::BloodBankRep) {
+            return response()->json(['code' => 'FORBIDDEN_ROLE', 'message' => 'اعتماد الفصيلة وسجل التبرع من صلاحية الممثل الرسمي.'], 403);
         }
 
         return DB::transaction(function () use ($request, $id, $data, $coordination): JsonResponse {
@@ -92,6 +102,9 @@ class BankDonorHistoryController extends Controller
             }
             $donor = $this->donors($bank->city)->lockForUpdate()->findOrFail($id);
             $profile = $donor->donorProfile()->where('visible_to_banks', true)->where('city', $bank->city)->lockForUpdate()->firstOrFail();
+            if (isset($data['history_status']) && $profile->donation_history_verified_at !== null) {
+                throw new ConflictHttpException('DONATION_HISTORY_LOCKED: سجل آخر تبرع معتمد مسبقًا.');
+            }
             $previous = $profile->last_donation_date?->toDateString();
             $previousType = $profile->blood_type;
             $newApproval = isset($data['blood_type'])

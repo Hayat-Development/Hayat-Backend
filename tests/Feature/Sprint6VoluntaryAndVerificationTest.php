@@ -304,7 +304,7 @@ class Sprint6VoluntaryAndVerificationTest extends TestCase
     public function test_unknown_type_and_appointment_negotiation_use_latest_version(): void
     {
         $bank = $this->createBank();
-        $donor = $this->createDonor(['blood_type' => null, 'blood_type_status' => BloodTypeStatus::Unknown]);
+        $donor = $this->createDonor(['blood_type' => null, 'blood_type_status' => BloodTypeStatus::Unknown, 'donation_history_verified_at' => null]);
         $rep = $this->createRep($bank->id);
         Sanctum::actingAs($donor);
         $path = '/api/v1/donor/voluntary-requests';
@@ -325,7 +325,14 @@ class Sprint6VoluntaryAndVerificationTest extends TestCase
         Sanctum::actingAs($rep);
         $this->postJson("/api/v1/bank/voluntary-requests/$id/blood-type-result", [
             'expected_version' => 5, 'blood_type' => 'AB+', 'reference' => 'LAB-90', 'exam_confirmed' => true,
-        ])->assertCreated();
+            'history_status' => 'never_donated',
+        ])->assertCreated()->assertJsonPath('data.history_status', 'never_donated');
+        $this->assertNull($donor->fresh()->donorProfile->last_donation_date);
+        $this->assertNotNull($donor->fresh()->donorProfile->donation_history_verified_at);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'RECORD_DONOR_HISTORY']);
+        $this->patchJson("/api/v1/bank/donors/{$donor->id}/donation-history", [
+            'history_status' => 'recorded', 'last_donation_date' => now('Asia/Gaza')->toDateString(),
+        ])->assertConflict()->assertJsonPath('code', 'DONATION_HISTORY_LOCKED');
         $this->assertSame(BloodTypeStatus::Verified, $donor->fresh()->donorProfile->blood_type_status);
         $this->assertDatabaseHas('blood_request_notices', ['type' => 'blood_type_verified', 'voluntary_request_id' => $id]);
     }

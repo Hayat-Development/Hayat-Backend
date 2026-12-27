@@ -60,6 +60,8 @@ and can_reply_appointment on the response (my_response for donors). Example camp
 - The server returns a reference formatted as LAB-#####. Reuse the same submission_key when retrying. Any change to an existing type requires a reason of 5–400 characters.
   On retry send the same payload. First save returns 201 with data and idempotent false.
   An identical retry returns 200 and idempotent true. Refresh the profile and active request.
+  To confirm donation history in the same save, send history_status as recorded or never_donated.
+  For recorded, include last_donation_date in YYYY-MM-DD. Leave both fields out to keep the existing history.
   A check completes automatically. Donation remains open. No separate /complete action.
   Keep PATCH /bank/donors/{id}/donation-history for existing history operations.
 

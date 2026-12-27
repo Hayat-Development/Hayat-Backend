@@ -10,6 +10,7 @@ use App\Models\BloodTypeResult;
 use App\Models\User;
 use App\Models\VoluntaryRequest;
 use App\Services\BloodRequestCoordination;
+use App\Support\DonationWaitingPeriod;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,6 +57,9 @@ class BloodTypeVerificationController extends Controller
             'submission_key' => ['sometimes', 'uuid'],
             'exam_confirmed' => ['required', 'boolean'],
             'reason' => ['nullable', 'string', 'min:5', 'max:400'],
+            'history_status' => ['sometimes', 'required', 'in:recorded,never_donated'],
+            'last_donation_date' => ['required_if:history_status,recorded', 'prohibited_unless:history_status,recorded',
+                'nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(DonationWaitingPeriod::TIMEZONE)->toDateString()],
         ]);
 
         if (! $data['exam_confirmed']) {
@@ -113,6 +117,9 @@ class BloodTypeVerificationController extends Controller
             } elseif ((int) ($data['profile_version'] ?? 1) !== $profile->profile_version) {
                 throw new ConflictHttpException('STALE_PROFILE: حدّث ملف المتبرع.');
             }
+            if (isset($data['history_status']) && $profile->donation_history_verified_at !== null) {
+                throw new ConflictHttpException('DONATION_HISTORY_LOCKED: سجل آخر تبرع معتمد مسبقًا.');
+            }
             $previousType = $profile->blood_type;
             if ($previousType && $previousType !== $data['blood_type'] && empty($data['reason'])) {
                 throw ValidationException::withMessages([
@@ -136,7 +143,14 @@ class BloodTypeVerificationController extends Controller
                 'verified_at' => now(),
             ]);
 
+            $previousDate = $profile->last_donation_date?->toDateString();
+            $historyStatus = $data['history_status'] ?? null;
+            $historyDate = $data['last_donation_date'] ?? null;
             $profile->forceFill([
+                ...($historyStatus ? [
+                    'last_donation_date' => $historyDate,
+                    'donation_history_verified_at' => now(),
+                ] : []),
                 'blood_type' => $data['blood_type'],
                 'blood_type_status' => BloodTypeStatus::Verified,
                 'blood_type_verified_at' => $result->verified_at,
@@ -155,6 +169,13 @@ class BloodTypeVerificationController extends Controller
                 $this->appointments->event($voluntaryRequest, $actor, 'اكتمل فحص الفصيلة');
             }
 
+            if ($historyStatus) {
+                $this->appointments->audit($actor, 'RECORD_DONOR_HISTORY', [
+                    'bank_id' => $bankId, 'donor_id' => $id, 'blood_type_result_id' => $result->id,
+                    'previous_date' => $previousDate, 'date' => $historyDate, 'history_status' => $historyStatus,
+                ]);
+            }
+
             $this->appointments->audit($actor, 'blood_type_verified', $result->only(
                 'id', 'donor_id', 'bank_id', 'voluntary_request_id', 'previous_blood_type', 'blood_type', 'profile_version'
             ));
@@ -163,7 +184,11 @@ class BloodTypeVerificationController extends Controller
             $this->coordination->refreshDonor($donor->fresh());
 
             return response()->json([
-                'data' => $result,
+                'data' => $result->toArray() + ($historyStatus ? [
+                    'history_status' => $historyStatus,
+                    'last_donation_date' => $historyDate,
+                    'waiting' => DonationWaitingPeriod::forDate($historyDate),
+                ] : []),
                 'idempotent' => false,
             ], 201);
         });

@@ -104,6 +104,7 @@ class VoluntaryRequest extends Model
                 'area' => $donor->donorProfile?->area,
                 'blood_type' => $donor->donorProfile?->blood_type,
                 'blood_type_status' => $donor->donorProfile?->blood_type_status,
+                'donation_history_locked' => $donor->donorProfile?->donation_history_verified_at !== null,
             ] : null;
             $data['can_decline'] = $this->status === 'pending';
             $data['can_schedule'] = $this->isActive() && (! $slot || $slot->status === 'change_requested');

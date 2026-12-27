@@ -81,7 +81,6 @@ class BloodRequestTest extends TestCase
         $this->getJson('/api/v1/bank/donors?phone='.$donor->phone)->assertOk()->assertJsonPath('data.history_status', 'unverified');
         $this->getJson('/api/v1/bank/donors?pending=1')->assertJsonCount(3, 'data')
             ->assertJsonPath('data.0.id', $unknown->id)->assertJsonMissing(['id' => $otherDonor->id]);
-        $this->patchJson('/api/v1/bank/donors/'.$otherDonor->id.'/donation-history', ['history_status' => 'never_donated'])->assertNotFound();
         $this->patchJson($url, ['blood_type' => 'O-'])->assertForbidden();
         $donor->update(['name' => 'Searchable donor']);
         $donor->donorProfile()->update(['area' => 'النصر']);
@@ -93,8 +92,13 @@ class BloodRequestTest extends TestCase
         $this->getJson('/api/v1/bank/donors?field=name&q=O-')->assertJsonCount(0, 'data');
         $unknown->donorProfile()->update(['visible_to_banks' => true]);
         $this->patchJson($url, ['history_status' => 'recorded', 'last_donation_date' => '2026-12-01'])->assertUnprocessable();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.history_status', 'unverified');
+        $this->getJson('/api/v1/bank/donors/'.$otherDonor->id.'/donation-history')->assertNotFound();
+        $this->patchJson($url, ['history_status' => 'never_donated'])->assertForbidden();
+        Sanctum::actingAs($this->member($bank, UserRole::BloodBankRep));
         $this->patchJson($url, ['history_status' => 'recorded', 'last_donation_date' => '2026-09-02'])
             ->assertOk()->assertJsonPath('data.waiting.remaining_days', 1);
+        $this->patchJson($url, ['history_status' => 'never_donated'])->assertConflict()->assertJsonPath('code', 'DONATION_HISTORY_LOCKED');
         $this->patchJson('/api/v1/bank/donors/'.$never->id.'/donation-history', ['history_status' => 'never_donated'])->assertOk();
         $id = $this->postJson(self::PATH, ['blood_type' => 'A+', 'units' => 1, 'priority' => 'normal'])->assertCreated()->json('data.id');
         $candidates = self::PATH.'/'.$id.'/candidates';
