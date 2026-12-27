@@ -10,6 +10,7 @@ use App\Models\BloodTypeResult;
 use App\Models\User;
 use App\Models\VoluntaryRequest;
 use App\Services\BloodRequestCoordination;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,8 @@ class BloodTypeVerificationController extends Controller
             'expected_version' => $requestId ? 'required|integer|min:1' : 'prohibited',
             'profile_version' => $requestId ? 'prohibited' : ($legacy ? 'sometimes|integer|min:1' : 'required|integer|min:1'),
             'blood_type' => ['required', 'string', 'in:'.implode(',', self::BLOOD_TYPES)],
-            'reference' => ['required', 'string', 'min:3', 'max:80'],
+            'reference' => ['sometimes', 'string', 'min:3', 'max:80'],
+            'submission_key' => ['sometimes', 'uuid'],
             'exam_confirmed' => ['required', 'boolean'],
             'reason' => ['nullable', 'string', 'min:5', 'max:400'],
         ]);
@@ -62,7 +64,14 @@ class BloodTypeVerificationController extends Controller
             ]);
         }
 
-        return DB::transaction(function () use ($data, $actor, $id, $requestId) {
+        // Older clients may send their former reference as a retry key. The server still allocates the lab reference.
+        $key = match (true) {
+            isset($data['submission_key']) => $data['submission_key'],
+            isset($data['reference']) => hash('sha256', $data['reference']),
+            default => null,
+        };
+
+        return DB::transaction(function () use ($data, $actor, $id, $requestId, $key) {
             $bank = $actor->bloodBank()->where('status', 'active')->lockForUpdate()->first();
             abort_unless($bank, 403);
             $bankId = $bank->id;
@@ -77,11 +86,11 @@ class BloodTypeVerificationController extends Controller
                 abort_unless($profile->visible_to_banks && filled($bank->city) && $bank->city === $profile->city, 404);
             }
 
-            // معالجة التكرار بنفس المرجع للمؤسسة والمتبرع نفسه
-            $existing = BloodTypeResult::query()
+            $existing = $key === null ? null : BloodTypeResult::query()
                 ->where('bank_id', $bankId)
                 ->where('donor_id', $donor->id)
-                ->where('reference', $data['reference'])
+                ->where(fn ($query) => $query->where('submission_key', $key)
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('submission_key')->where('reference', $data['reference'] ?? '')))
                 ->first();
 
             if ($existing) {
@@ -113,14 +122,14 @@ class BloodTypeVerificationController extends Controller
 
             $nextVersion = $profile->profile_version + 1;
 
-            $result = BloodTypeResult::create([
+            $result = $this->createWithLabReference([
                 'voluntary_request_id' => $voluntaryRequest?->id,
                 'donor_id' => $donor->id,
                 'bank_id' => $bankId,
                 'verified_by' => $actor->id,
                 'blood_type' => $data['blood_type'],
                 'previous_blood_type' => $previousType,
-                'reference' => $data['reference'],
+                'submission_key' => $key,
                 'exam_confirmed' => true,
                 'reason' => $data['reason'] ?? null,
                 'profile_version' => $nextVersion,
@@ -158,5 +167,29 @@ class BloodTypeVerificationController extends Controller
                 'idempotent' => false,
             ], 201);
         });
+    }
+    private function createWithLabReference(array $attributes): BloodTypeResult
+    {
+        for ($attempt = 0; $attempt < 30; $attempt++) {
+            $number = random_int(0, 99999);
+            $reference = sprintf('LAB-%05d', $number);
+
+            if (BloodTypeResult::where('reference', $reference)->exists()) {
+                continue;
+            }
+
+            try {
+                return DB::transaction(fn () => BloodTypeResult::create($attributes + [
+                    'reference' => $reference,
+                    'generated_lab_number' => $number,
+                ]));
+            } catch (UniqueConstraintViolationException $exception) {
+                if (! BloodTypeResult::where('generated_lab_number', $number)->exists()) {
+                    throw $exception;
+                }
+            }
+        }
+
+        abort(503, 'تعذّر تخصيص مرجع للفحص. حاول مرة أخرى.');
     }
 }

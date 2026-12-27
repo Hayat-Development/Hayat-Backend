@@ -20,11 +20,15 @@ class BloodTypeResult extends Model
         'blood_type',
         'previous_blood_type',
         'reference',
+        'submission_key',
+        'generated_lab_number',
         'exam_confirmed',
         'reason',
         'profile_version',
         'verified_at',
     ];
+
+    protected $hidden = ['submission_key', 'generated_lab_number'];
 
     protected $casts = [
         'exam_confirmed' => 'boolean',

@@ -193,11 +193,11 @@ class Sprint6VoluntaryAndVerificationTest extends TestCase
         $before = $donor->donorProfile;
         Sanctum::actingAs($donor);
         $path = '/api/v1/donor/voluntary-requests';
-        $id = $this->postJson($path, ['kind' => 'blood_type_check', 'bank_id' => $bank->id])
-            ->assertCreated()->json('data.id');
+        $id = $this->postJson($path, ['kind' => 'blood_type_check', 'bank_id' => $bank->id, 'wants_to_donate' => true])
+            ->assertCreated()->assertJsonPath('data.wants_to_donate', true)->json('data.id');
         $this->assertDatabaseCount('blood_request_notices', 2);
         $bankPath = "/api/v1/bank/voluntary-requests/$id";
-        $result = ['reference' => 'LAB-42', 'exam_confirmed' => true, 'blood_type' => 'A+', 'expected_version' => 1];
+        $result = ['submission_key' => 'aa930dcb-b280-4897-9fa2-7ef15da41386', 'exam_confirmed' => true, 'blood_type' => 'A+', 'expected_version' => 1];
         Sanctum::actingAs($this->createRep($this->createBank()->id));
         $this->postJson("$bankPath/blood-type-result", $result)->assertNotFound();
         Sanctum::actingAs($rep);
@@ -217,8 +217,13 @@ class Sprint6VoluntaryAndVerificationTest extends TestCase
         $result['expected_version'] = 3;
         $this->postJson("$bankPath/blood-type-result", $result)->assertJsonValidationErrors('reason');
         $result['reason'] = 'Lab correction';
-        $this->postJson("$bankPath/blood-type-result", $result)->assertCreated();
-        $this->postJson("$bankPath/blood-type-result", $result)->assertOk()->assertJsonPath('idempotent', true);
+        $reference = $this->postJson("$bankPath/blood-type-result", $result)->assertCreated()->json('data.reference');
+        $this->assertMatchesRegularExpression('/^LAB-[0-9]{5}$/', $reference);
+        $this->postJson("$bankPath/blood-type-result", $result)->assertOk()
+            ->assertJsonPath('idempotent', true)->assertJsonPath('data.reference', $reference);
+        $this->getJson($bankPath)->assertOk()
+            ->assertJsonPath('data.wants_to_donate', true)->assertJsonPath('data.lab_reference', $reference);
+        $this->assertDatabaseCount('blood_type_results', 1);
         $this->assertDatabaseHas('appointments', ['voluntary_request_id' => $id, 'status' => 'completed']);
         $this->assertDatabaseHas('voluntary_requests', ['id' => $id, 'status' => 'completed', 'version' => 4]);
         $after = $before->fresh();

@@ -6,6 +6,7 @@ use App\AppointmentService;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
 use App\Models\VoluntaryRequest;
+use App\Support\DonationWaitingPeriod;
 use App\Services\BloodRequestCoordination;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,12 +67,17 @@ class VoluntaryRequestController extends Controller
         $data = $request->validate([
             'bank_id' => ['required', 'integer', 'exists:blood_banks,id'],
             'kind' => ['required', 'in:donation,blood_type_check'],
+            'wants_to_donate' => ['sometimes', 'boolean', 'prohibited_unless:kind,blood_type_check'],
             'notes' => ['nullable', 'string', 'max:400'],
         ]);
 
         return DB::transaction(function () use ($data, $request) {
             $bank = BloodBank::lockForUpdate()->find($data['bank_id']);
             $donor = $this->appointments->donor($request->user()->id, $data['kind'] === 'donation');
+            if (! empty($data['wants_to_donate']) && DonationWaitingPeriod::forDate($donor->donorProfile->last_donation_date?->toDateString())['is_blocked']) {
+                throw new ConflictHttpException('DONATION_WAITING_PERIOD: يمكنك طلب الفحص خلال فترة الانتظار.');
+            }
+
             if (! $bank || $bank->status !== 'active' || blank($bank->city) || $bank->city !== $donor->donorProfile->city) {
                 throw ValidationException::withMessages(['bank_id' => 'اختر مؤسسة نشطة من مدينتك.']);
             }
@@ -83,6 +89,7 @@ class VoluntaryRequestController extends Controller
                 'donor_id' => $donor->id,
                 'bank_id' => $bank->id,
                 'kind' => $data['kind'],
+                'wants_to_donate' => (bool) ($data['wants_to_donate'] ?? false),
                 'status' => VoluntaryRequest::STATUS_PENDING,
                 'notes' => $data['notes'] ?? null,
                 'version' => 1,

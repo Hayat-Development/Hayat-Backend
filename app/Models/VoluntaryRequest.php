@@ -33,6 +33,7 @@ class VoluntaryRequest extends Model
         'donor_id',
         'bank_id',
         'kind',
+        'wants_to_donate',
         'status',
         'notes',
         'version',
@@ -44,6 +45,7 @@ class VoluntaryRequest extends Model
 
     protected $casts = [
         'version' => 'integer',
+        'wants_to_donate' => 'boolean',
         'decided_at' => 'datetime',
         'completed_at' => 'datetime',
     ];
@@ -93,7 +95,7 @@ class VoluntaryRequest extends Model
     public function details(bool $forBank = false): array
     {
         $slot = $this->latestAppointment;
-        $data = $this->only('id', 'kind', 'status', 'version', 'notes', 'decision_reason', 'created_at', 'decided_at', 'completed_at');
+        $data = $this->only('id', 'kind', 'wants_to_donate', 'status', 'version', 'notes', 'decision_reason', 'created_at', 'decided_at', 'completed_at');
         $data['appointment'] = $slot?->details();
         if ($forBank) {
             $donor = $this->donor;

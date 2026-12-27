@@ -62,9 +62,10 @@ class BankVoluntaryRequestController extends Controller
         }
 
         $voluntaryRequest->loadMissing(['donor.donorProfile', 'latestAppointment']);
+        $reference = $voluntaryRequest->bloodTypeResults()->latest('id')->value('reference');
 
         return response()->json([
-            'data' => $voluntaryRequest->details(true),
+            'data' => $voluntaryRequest->details(true) + ['lab_reference' => $reference],
         ]);
     }
 

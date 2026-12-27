@@ -10,7 +10,7 @@ duplicate active rows before migration. Rollback retains non-cascading history k
 
 - GET /lookups/blood-banks — use the existing lookup. Select an active bank in the donor's city.
 - POST /donor/voluntary-requests — {"bank_id":12,"kind":"blood_type_check","notes":"Morning preferred"}
-  Kind can also be donation. Notes optional, up to 400 characters. Unknown blood type requires
+  Kind can also be donation. Send wants_to_donate: true with blood_type_check if the donor wants both. This records intent and does not log a donation. Notes optional, up to 400 characters. Unknown blood type requires
   a check. The 90-day wait applies to donation only. Never change visibility or availability.
 - GET /donor/voluntary-requests and GET /donor/voluntary-requests/{id}
 - GET /donor/voluntary-requests/active — data is null when inactive. Also check GET /donor/active-commitment for campaigns.
@@ -53,11 +53,11 @@ and can_reply_appointment on the response (my_response for donors). Example camp
 - POST /bank/voluntary-requests/{id}/blood-type-result — accepted request and confirmed appointment.
   Never send donor_id. Example for a first result:
 ~~~json
-{"blood_type":"O+","reference":"LAB-001","exam_confirmed":true,"reason":null,"expected_version":3}
+{"blood_type":"O+","submission_key":"8c721ae7-352a-445c-9e95-a343b40165ac","exam_confirmed":true,"reason":null,"expected_version":3}
 ~~~
 - POST /bank/donors/{id}/blood-type-results — independent exam. Replace expected_version with
   profile_version from GET /bank/donors. Only visible donors in the bank's city qualify.
-- Reference length 3–80. Any change to an existing type requires a reason of 5–400 characters.
+- The server returns a reference formatted as LAB-#####. Reuse the same submission_key when retrying. Any change to an existing type requires a reason of 5–400 characters.
   On retry send the same payload. First save returns 201 with data and idempotent false.
   An identical retry returns 200 and idempotent true. Refresh the profile and active request.
   A check completes automatically. Donation remains open. No separate /complete action.
