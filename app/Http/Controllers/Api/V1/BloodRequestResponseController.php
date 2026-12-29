@@ -8,6 +8,7 @@ use App\AppointmentService;
 use App\Models\Appointment;
 use App\Models\BloodBank;
 use App\Models\BloodRequest;
+use App\Models\Donation;
 use App\Models\User;
 use App\Services\BloodRequestCoordination;
 use Carbon\CarbonImmutable;
@@ -175,7 +176,8 @@ class BloodRequestResponseController extends Controller
 
     public function responses(Request $request, int $id, BloodRequestController $bloodRequests): JsonResponse
     {
-        if (! BloodRequest::where('bank_id', $request->user()->blood_bank_id)->whereKey($id)->exists()) {
+        $campaign = BloodRequest::where('bank_id', $request->user()->blood_bank_id)->find($id);
+        if (! $campaign) {
             return $this->error('REQUEST_NOT_FOUND', 'الطلب غير متاح.', 404);
         }
         $data = $request->validate(['q' => 'nullable|string|max:120', 'status' => 'sometimes|in:accepted,declined,withdrawn',
@@ -193,8 +195,17 @@ class BloodRequestResponseController extends Controller
         $slots = Appointment::whereIn('response_id', $page->pluck('id'))->where('status', '!=', 'cancelled')
             ->orderBy('id')->get()->keyBy('response_id');
 
+        $donations = Donation::whereIn('response_id', $page->pluck('id'))->oldest('id')->get()->keyBy('response_id');
+        $donors = User::with('donorProfile')->whereIn('id', $page->pluck('donor_id')->filter())->get()->keyBy('id');
+        $hasCapacity = $campaign->status === 'active' && $campaign->confirmedDonations()->count() < $campaign->units;
+
         return $bloodRequests->page($page, $page->getCollection()->map(fn ($row) => [
-            ...$this->formatResponse($row, $slots), 'donor' => ['id' => $row->donor_id, 'name' => $row->donor_name],
+            ...$this->formatResponse($row, $slots),
+            ...Donation::sourceDetails($donations->get($row->id), $hasCapacity && $row->status === 'accepted'
+                && $row->active_donor_id && $donors->get($row->donor_id)?->isActive()
+                && Donation::eligibleProfile($donors->get($row->donor_id)?->donorProfile)
+                && ! $this->coordination->hasCommitment($row->donor_id, exceptResponse: $row->id)),
+            'donor' => ['id' => $row->donor_id, 'name' => $row->donor_name],
         ]));
     }
 
@@ -205,7 +216,9 @@ class BloodRequestResponseController extends Controller
         return [
             ...$data, 'bank' => [...$data['bank'], 'phone' => $row->bank?->phone],
             'bank_available' => $row->bank?->status === 'active',
-            'my_response' => $response ? $this->formatResponse($response) : null,
+            'my_response' => $response ? $this->formatResponse($response) + Donation::sourceDetails(
+                Donation::where('response_id', $response->id)->latest('id')->first(), false
+            ) : null,
             'can_accept' => $matches, 'can_decline' => $matches && $response?->status !== 'declined',
             'can_withdraw' => (bool) $response?->active_donor_id,
         ];

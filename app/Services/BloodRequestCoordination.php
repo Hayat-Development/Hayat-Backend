@@ -64,18 +64,20 @@ class BloodRequestCoordination
         return $requests;
     }
 
-    public function hasActiveVoluntaryCommitment(int $donorId): bool
+    public function hasActiveVoluntaryCommitment(int $donorId, ?int $exceptVoluntary = null): bool
     {
         return DB::table('voluntary_requests')
             ->where('donor_id', $donorId)
+            ->when($exceptVoluntary !== null, fn ($query) => $query->where('id', '!=', $exceptVoluntary))
             ->whereIn('status', [VoluntaryRequest::STATUS_PENDING, VoluntaryRequest::STATUS_ACCEPTED])
             ->exists();
     }
 
-    public function hasCommitment(int $donorId): bool
+    public function hasCommitment(int $donorId, ?int $exceptResponse = null, ?int $exceptVoluntary = null): bool
     {
-        return DB::table('blood_request_responses')->where('active_donor_id', $donorId)->exists()
-            || $this->hasActiveVoluntaryCommitment($donorId)
+        return DB::table('blood_request_responses')->where('active_donor_id', $donorId)
+            ->when($exceptResponse !== null, fn ($query) => $query->where('id', '!=', $exceptResponse))->exists()
+            || $this->hasActiveVoluntaryCommitment($donorId, $exceptVoluntary)
             || DB::table('donation_responses')->join('donation_requests', 'donation_requests.id', '=', 'donation_responses.donation_request_id')
                 ->where('donation_responses.user_id', $donorId)->where('donation_responses.status', 'accepted')
                 ->where('donation_requests.status', 'pending')->whereNull('donation_requests.institution_archived_at')->exists();
@@ -137,12 +139,22 @@ class BloodRequestCoordination
             ->union(DB::table('blood_request_responses')->where('request_id', $request->id)->whereNotNull('donor_id')->select('donor_id'))
             ->get();
         foreach ($recipients as $recipient) {
-            $cancelled = $event === 'request_cancelled';
+            [$title, $body] = match ($event) {
+                'request_cancelled' => ['أُلغي طلب الدم', 'ألغت المؤسسة طلب الدم وتم إنهاء التنسيق المرتبط به.'],
+                'campaign_fulfilled' => ['اكتملت حملة الدم', 'وصلت الحملة للعدد المطلوب وأنهت التنسيق الجاري.'],
+                default => ['طلب الدم غير متاح مؤقتًا', 'أوقفت المؤسسة وتم إنهاء التنسيق المرتبط بطلبها.'],
+            };
             DB::table('blood_request_notices')->upsert([$this->notice(
                 $request->id, "{$event}:{$request->id}:{$recipient->donor_id}", $event,
-                $cancelled ? 'أُلغي طلب الدم' : 'طلب الدم غير متاح مؤقتًا',
-                $cancelled ? 'ألغت المؤسسة طلب الدم وتم إنهاء التنسيق المرتبط به.' : 'أوقفت المؤسسة وتم إنهاء التنسيق المرتبط بطلبها.',
+                $title, $body,
                 donor: $recipient->donor_id,
+            )], ['event_key'], ['event_key']);
+        }
+
+        if ($event === 'campaign_fulfilled' && $request->bank_id) {
+            DB::table('blood_request_notices')->upsert([$this->notice(
+                $request->id, "bank-fulfilled:{$request->id}", $event, 'اكتملت حملة الدم',
+                'وصلت الحملة إلى عدد التبرعات المطلوب.', bank: $request->bank_id,
             )], ['event_key'], ['event_key']);
         }
 

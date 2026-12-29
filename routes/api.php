@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\BloodBankController;
 use App\Http\Controllers\Api\V1\BloodRequestNoticeController;
 use App\Http\Controllers\Api\V1\BloodRequestResponseController;
 use App\Http\Controllers\Api\V1\BloodTypeVerificationController;
+use App\Http\Controllers\Api\V1\DonationController;
 use App\Http\Controllers\Api\V1\DonorEmailChangeController;
 use App\Http\Controllers\Api\V1\DonorProfileController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
@@ -34,6 +35,9 @@ Route::prefix('v1')->group(function (): void {
 
     Route::prefix('donor')->middleware(['auth:sanctum', EnsureDonorAccount::class, 'active.account', 'throttle:api'])
         ->group(function (): void {
+            Route::get('/donations', [DonationController::class, 'index'])->name('donor.donations.index');
+            Route::get('/donations/{id}', [DonationController::class, 'show'])->whereNumber('id')->name('donor.donations.show');
+            Route::get('/points', [DonationController::class, 'points']);
             Route::get('/profile', [DonorProfileController::class, 'show']);
             Route::patch('/profile', [DonorProfileController::class, 'update']);
             Route::patch('/preferences', [DonorProfileController::class, 'preferences']);
@@ -71,6 +75,10 @@ Route::prefix('v1')->group(function (): void {
         Route::patch('/banks/{bankId}/location', [BloodBankController::class, 'updateLocation'])->whereNumber('bankId');
         Route::patch('/banks/{bankId}/status', [BloodBankController::class, 'updateStatus'])->whereNumber('bankId');
         Route::delete('/banks/{bankId}/permanent', [BloodBankController::class, 'destroyPermanently'])->whereNumber('bankId');
+        Route::get('/admin/donations', [DonationController::class, 'index'])->name('admin.donations.index');
+        Route::get('/admin/donations/{id}', [DonationController::class, 'show'])->whereNumber('id')->name('admin.donations.show');
+        Route::post('/admin/donations/{id}/reverse', [DonationController::class, 'reverse'])->whereNumber('id')->name('admin.donations.reverse');
+        Route::post('/admin/donations/{id}/replace', [DonationController::class, 'replace'])->whereNumber('id')->name('admin.donations.replace');
         Route::get('/admin/users', [AdminUserController::class, 'index']);
         Route::patch('/admin/users/{userId}/status', [AdminUserController::class, 'updateStatus'])->whereNumber('userId');
         Route::delete('/admin/users/{userId}/permanent', [AdminUserController::class, 'destroyPermanently'])->whereNumber('userId');
@@ -85,6 +93,9 @@ Route::prefix('v1')->group(function (): void {
 
 Route::middleware(['auth:sanctum', EnsureSprintFourBank::class, 'throttle:api'])
     ->prefix('v1/bank')->group(function (): void {
+        Route::post('/donations', [DonationController::class, 'store'])->name('bank.donations.store');
+        Route::get('/donations', [DonationController::class, 'index'])->name('bank.donations.index');
+        Route::get('/donations/{id}', [DonationController::class, 'show'])->whereNumber('id')->name('bank.donations.show');
         Route::get('/requests', [BloodRequestController::class, 'index']);
         Route::post('/requests', [BloodRequestController::class, 'store']);
         Route::get('/requests/{id}', [BloodRequestController::class, 'show'])->whereNumber('id');

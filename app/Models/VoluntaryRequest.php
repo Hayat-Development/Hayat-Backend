@@ -97,6 +97,7 @@ class VoluntaryRequest extends Model
         $slot = $this->latestAppointment;
         $data = $this->only('id', 'kind', 'wants_to_donate', 'status', 'version', 'notes', 'decision_reason', 'created_at', 'decided_at', 'completed_at');
         $data['appointment'] = $slot?->details();
+        $donation = Donation::where('voluntary_request_id', $this->id)->latest('id')->first();
         if ($forBank) {
             $donor = $this->donor;
             $data['donor'] = $donor ? $donor->only('id', 'name', 'phone') + [
@@ -107,8 +108,18 @@ class VoluntaryRequest extends Model
                 'donation_history_locked' => $donor->donorProfile?->donation_history_verified_at !== null,
             ] : null;
             $data['can_decline'] = $this->status === 'pending';
+            $isVoluntary = $this->kind === self::KIND_DONATION && $this->status === self::STATUS_ACCEPTED;
+            $isExam = $this->kind === self::KIND_BLOOD_TYPE_CHECK && $this->wants_to_donate
+                && $this->status === self::STATUS_COMPLETED
+                && $this->bloodTypeResults()->where('bank_id', $this->bank_id)->where('exam_confirmed', true)->exists();
+            $data += Donation::sourceDetails($donation, $donor?->isActive() && Donation::eligibleProfile($donor->donorProfile)
+                && ($isVoluntary || $isExam)
+                && ! app(\App\Services\BloodRequestCoordination::class)->hasCommitment(
+                    $donor->id, exceptVoluntary: $isVoluntary ? $this->id : null
+                ));
             $data['can_schedule'] = $this->isActive() && (! $slot || $slot->status === 'change_requested');
         } else {
+            $data['donation'] = $donation?->only('id', 'public_ref', 'status');
             $data['bank'] = $this->bank?->only('id', 'name', 'city', 'area');
             $data['can_cancel'] = $this->isActive();
             $data['can_reply_appointment'] = $this->isActive() && $slot?->status === 'proposed' && $slot->scheduled_at->isFuture();

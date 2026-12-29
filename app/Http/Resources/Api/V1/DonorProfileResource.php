@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Models\Donation;
+
 use App\Enums\BloodTypeStatus;
 use App\Support\DonationWaitingPeriod;
 use Illuminate\Http\Request;
@@ -20,6 +22,7 @@ class DonorProfileResource extends JsonResource
         $areas = config('hayat_locations');
 
         return [
+            ...Donation::summary($profile->user_id),
             'name' => $this->name,
             'email' => $this->email,
             'pending_email' => $change?->expires_at->isFuture() ? $change->pending_email : null,

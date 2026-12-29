@@ -28,7 +28,7 @@ class BloodRequestController extends Controller
             'sort' => ['sometimes', Rule::in(['latest', 'oldest'])],
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
-        $query = $this->requests($request)->with('bank');
+        $query = $this->requests($request)->with('bank')->withCount('confirmedDonations');
         if (isset($input['status'])) {
             $query->where('status', $input['status']);
         }
@@ -104,9 +104,21 @@ class BloodRequestController extends Controller
             ]);
             $reason = $data['reason'];
             unset($data['reason']);
-            if (isset($data['blood_type']) && $data['blood_type'] !== $row->blood_type && $row->accepted_count > 0) {
+            if (isset($data['blood_type']) && $data['blood_type'] !== $row->blood_type && ($row->accepted_count > 0 || $row->confirmedDonations()->exists())) {
                 return $this->error('ACTIVE_RESPONSES', 'لا يمكن تغيير الفصيلة أثناء وجود تنسيق جارٍ.', 409);
             }
+            $fulfilled = false;
+            if (isset($data['units'])) {
+                $confirmed = $row->confirmedDonations()->count();
+                if ($data['units'] < $confirmed) {
+                    return $this->error('SOURCE_CONFLICT', 'عدد الوحدات المطلوب أقل من عدد التبرعات المؤكدة.', 409);
+                }
+                $fulfilled = (int) $data['units'] === $confirmed;
+                if ($fulfilled) {
+                    $data['status'] = 'fulfilled';
+                }
+            }
+
             $row->fill($cancel ? [
                 'status' => 'cancelled', 'cancel_reason' => $reason, 'cancelled_at' => now(),
             ] : $data);
@@ -128,6 +140,9 @@ class BloodRequestController extends Controller
             $row->setRelation('bank', $bank);
             if ($cancel) {
                 $this->coordination->release($row, 'request_cancelled', $request->user());
+                $row->accepted_count = 0;
+            } elseif ($fulfilled) {
+                $this->coordination->release($row, 'campaign_fulfilled', $request->user());
                 $row->accepted_count = 0;
             } elseif (array_key_exists('blood_type', $after)) {
                 $this->coordination->notifyMatches($row);
@@ -203,7 +218,7 @@ class BloodRequestController extends Controller
             'priority' => $row->priority, 'status' => $row->status, 'notes' => $row->notes,
             'published_at' => $row->created_at->copy()->setTimezone(DonationWaitingPeriod::TIMEZONE)->toDateString(),
             'cancel_reason' => $row->cancel_reason, 'cancelled_at' => $row->cancelled_at?->toISOString(),
-            'confirmed_donations' => 0,
+            'confirmed_donations' => $row->confirmed_donations_count ?? $row->confirmedDonations()->count(),
             'accepted_count' => (int) $row->accepted_count,
             'bank' => [
                 'id' => $row->bank_id, 'name' => $bank?->name ?? $row->bank_name,

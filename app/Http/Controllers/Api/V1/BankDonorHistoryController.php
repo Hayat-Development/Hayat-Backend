@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Models\BloodBank;
+use App\Models\Donation;
 use App\Models\User;
 use App\Services\BloodRequestCoordination;
 use App\Support\Digits;
@@ -155,6 +156,8 @@ class BankDonorHistoryController extends Controller
 
         return [
             'id' => $donor->id, 'name' => $donor->name, 'phone' => $donor->phone,
+            'can_record_donation' => Donation::eligibleProfile($profile)
+                && ! app(BloodRequestCoordination::class)->hasCommitment($donor->id),
             'profile_version' => $profile->profile_version, 'blood_type' => $profile->blood_type, 'city' => $profile->city, 'area' => $profile->area,
             'blood_type_verified' => $profile->blood_type_status === BloodTypeStatus::Verified,
             'last_donation_date' => $date,
